@@ -270,13 +270,43 @@ class InputTickersTest(unittest.TestCase):
     def test_invalid_ticker_is_retried(self):
         lookups = {
             "ZZZ": type("FakeTicker", (), {"info": {"trailingPegRatio": None}})(),
-            "": ValueError("Empty ticker name"),
             "AAA": self.info("AAA"),
             "BBB": self.info("BBB"),
         }
-        tickers, output = self.run_input_tickers(["ZZZ", "", "AAA", "BBB"], lookups)
+        tickers, output = self.run_input_tickers(["ZZZ", "  ", "AAA", "BBB"], lookups)
         self.assertEqual(tickers, ["AAA", "BBB"])
         self.assertEqual(output.count("Invalid ticker symbol"), 2)
+
+    def test_accepted_quote_types_and_missing_type(self):
+        for quote_type in (*pa.ALLOWED_QUOTE_TYPES, None):
+            with self.subTest(quote_type=quote_type):
+                lookups = {"AAA": self.info("AAA", quoteType=quote_type)}
+                if quote_type is None:
+                    lookups = {"AAA": self.info("AAA")}
+                with patch.object(pa.yf, "Ticker", side_effect=lambda s: lookups[s]):
+                    self.assertEqual(pa.lookup_ticker("AAA")[0], "AAA")
+
+    def test_other_quote_types_are_rejected_with_a_specific_message(self):
+        for quote_type in ("CURRENCY", "CRYPTOCURRENCY", "FUTURE", "INDEX"):
+            with self.subTest(quote_type=quote_type):
+                lookups = {"XXX": self.info("XXX", quoteType=quote_type)}
+                with patch.object(pa.yf, "Ticker", side_effect=lambda s: lookups[s]):
+                    with self.assertRaisesRegex(
+                        ValueError, f"XXX is a {quote_type}, not one of: EQUITY"
+                    ):
+                        pa.lookup_ticker("XXX")
+
+    def test_rejected_quote_type_uses_a_retry(self):
+        lookups = {
+            "XXX": self.info("XXX", quoteType="CURRENCY"),
+            "AAA": self.info("AAA", quoteType="EQUITY"),
+            "BBB": self.info("BBB", quoteType="ETF"),
+        }
+        tickers, output = self.run_input_tickers(["XXX", "AAA", "BBB"], lookups)
+        self.assertEqual(tickers, ["AAA", "BBB"])
+        self.assertIn("XXX is a CURRENCY", output)
+        tickers, _ = self.run_input_tickers(["XXX"] * 3 + [""], lookups)
+        self.assertIsNone(tickers)
 
     def test_network_error_is_reported_and_retried(self):
         lookups = {

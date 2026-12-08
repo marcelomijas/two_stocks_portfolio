@@ -46,14 +46,28 @@ INTERVAL = "1wk"
 PERIOD_MULTIPLIER = 52
 MIN_OBSERVATIONS = 30
 MAX_RETRIES = 2
+ALLOWED_QUOTE_TYPES = ("EQUITY", "ETF", "MUTUALFUND")
 
 
 def lookup_ticker(symbol: str) -> tuple[str, str]:
-    """Return the symbol and name of a ticker, raising ValueError if it is invalid."""
-    info = yf.Ticker(symbol.strip()).info
+    """Return the symbol and name of a ticker, raising ValueError if it is invalid.
+
+    Only the instrument types in ALLOWED_QUOTE_TYPES are accepted.
+    """
+    symbol = symbol.strip()
+    if not symbol:
+        raise ValueError("Invalid ticker symbol")
+    info = yf.Ticker(symbol).info
     # For unknown tickers yfinance does not raise, it returns an almost empty dict
     if "symbol" not in info:
         raise ValueError("Invalid ticker symbol")
+    # A missing type is accepted so that an incomplete response never blocks a ticker
+    quote_type = info.get("quoteType")
+    if quote_type is not None and quote_type not in ALLOWED_QUOTE_TYPES:
+        raise ValueError(
+            f"{info['symbol']} is a {quote_type}, "
+            f"not one of: {', '.join(ALLOWED_QUOTE_TYPES)}"
+        )
     return (
         info["symbol"],
         info.get("longName") or info.get("shortName") or info["symbol"],
@@ -69,8 +83,8 @@ def input_tickers() -> list[str]:
                 symbol, asset_name = lookup_ticker(
                     input(f"Ticker symbol of asset {i+1}: ")
                 )
-            except ValueError:
-                print("Invalid ticker symbol")
+            except ValueError as error:
+                print(error)
             except Exception as error:
                 print(f"Could not retrieve the ticker from Yahoo Finance: {error}")
             else:

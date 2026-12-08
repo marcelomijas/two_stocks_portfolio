@@ -32,6 +32,7 @@ The following constants at the top of `portfolio_analysis.py` can be edited:
 | `PERIOD_MULTIPLIER` | `52` | Number of intervals per year, used to annualize the statistics. It must be changed together with `INTERVAL` (e.g. 12 for `"1mo"`). |
 | `MIN_OBSERVATIONS` | `30` | Minimum number of overlapping returns required to perform the calculations. |
 | `MAX_RETRIES` | `2` | Number of times a ticker can be re-entered after an invalid or repeated one. |
+| `ALLOWED_QUOTE_TYPES` | `("EQUITY", "ETF", "MUTUALFUND")` | Yahoo instrument types accepted as assets. Other types, such as currencies, futures, indices or cryptocurrencies, are rejected. Add a type (e.g. `"CRYPTOCURRENCY"`) to accept it. |
 
 ### Methodology
 
