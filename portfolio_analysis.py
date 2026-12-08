@@ -128,7 +128,9 @@ def download_assets(tickers: list[str]) -> pd.DataFrame:
     ticker has no prices at all.
     """
     print(f"Downloading assets: {tickers}")
-    hist_prices = yf.download(tickers=tickers, period=PERIOD, interval=INTERVAL)
+    hist_prices = yf.download(
+        tickers=tickers, period=PERIOD, interval=INTERVAL, auto_adjust=True
+    )
     close = pd.DataFrame(columns=tickers)
     if hist_prices is not None and "Close" in hist_prices:
         close = pd.DataFrame(hist_prices["Close"])
