@@ -42,7 +42,6 @@ INTERVAL = "1wk"
 PERIOD_MULTIPLIER = 52
 MIN_OBSERVATIONS = 30
 MAX_RETRIES = 2
-SHORT_SELLING = False
 
 
 def lookup_ticker(symbol: str) -> tuple[str, str]:
@@ -198,11 +197,7 @@ def minimum_variance_portfolio(std_dev: pd.Series, cov: float) -> pd.DataFrame:
         w_1 = 0.5
     else:
         w_1 = (var_2 - cov) / denominator
-    if not SHORT_SELLING:
-        if w_1 > 1:
-            w_1 = 1
-        elif w_1 < 0:
-            w_1 = 0
+        w_1 = min(max(w_1, 0), 1)
     w_2 = 1 - w_1
     return pd.DataFrame([w_1, w_2], index=tickers, columns=["weights"])
 
@@ -224,21 +219,12 @@ def tangency_portfolio(
     numerator = rp_1 * var_2 - rp_2 * cov
     denominator = rp_1 * var_2 + rp_2 * var_1 - (rp_1 + rp_2) * cov
     if denominator > 0:
-        w_1 = numerator / denominator
-        if not SHORT_SELLING:
-            w_1 = min(max(w_1, 0), 1)
+        w_1 = min(max(numerator / denominator, 0), 1)
     else:
-        if SHORT_SELLING:
-            print(
-                "Warning: the tangency portfolio is undefined with short selling "
-                "(risk premia too low). Showing the long-only maximum Sharpe ratio "
-                "portfolio."
-            )
-        else:
-            print(
-                "Warning: no portfolio is expected to beat the risk-free asset. "
-                "Showing the maximum (least negative) Sharpe ratio portfolio."
-            )
+        print(
+            "Warning: no portfolio is expected to beat the risk-free asset. "
+            "Showing the maximum (least negative) Sharpe ratio portfolio."
+        )
         table = portfolio_table(exp_ret, std_dev, cov)
         sharpe = sharpe_ratio(table["exp_ret"], table["std_dev"].replace(0, np.nan), rf)
         w_1 = table.loc[sharpe.idxmax(), "w_1"]
@@ -269,14 +255,11 @@ def portfolio_table(
     std_dev: pd.Series,
     cov: float,
     step: float = 0.001,
-    w_min: float = 0,
-    w_max: float = 1,
 ) -> pd.DataFrame:
-    """Generate a table of portfolio statistics for w_1 from w_min to w_max."""
+    """Generate a table of portfolio statistics for w_1 from 0 to 1."""
     exp_ret_1, exp_ret_2 = exp_ret.iloc[0], exp_ret.iloc[1]
     std_dev_1, std_dev_2 = std_dev.iloc[0], std_dev.iloc[1]
-    n_points = round((w_max - w_min) / step) + 1
-    table = pd.DataFrame({"w_1": np.linspace(w_min, w_max, n_points)})
+    table = pd.DataFrame({"w_1": np.linspace(0, 1, round(1 / step) + 1)})
     table["w_2"] = 1 - table["w_1"]
     table["exp_ret"] = table["w_1"] * exp_ret_1 + table["w_2"] * exp_ret_2
     table["var"] = (
@@ -292,37 +275,15 @@ def plot_opportunity_set(
     exp_ret: pd.Series,
     std_dev: pd.Series,
     cov: float,
-    w_mvp: pd.DataFrame,
-    w_tp: pd.DataFrame,
     mvp_stats: tuple[float, float],
     tp_stats: tuple[float, float],
-    pad: float = 0.25,
 ) -> None:
     """Plot the investment opportunity set with the assets and both portfolios."""
-    w_min, w_max = 0, 1
-    if SHORT_SELLING:
-        # Widen the weight range so both portfolios lie on the plotted curve
-        weights = [0, 1, w_mvp.iloc[0, 0], w_tp.iloc[0, 0]]
-        w_min, w_max = min(weights) - pad, max(weights) + pad
-    table = portfolio_table(exp_ret, std_dev, cov, w_min=w_min, w_max=w_max)
-    long_only = table["w_1"].between(0, 1)
+    table = portfolio_table(exp_ret, std_dev, cov)
 
     plt.xlabel("Risk (standard deviation)")
     plt.ylabel("Return (expected return)")
-    plt.scatter(
-        table.loc[long_only, "std_dev"],
-        table.loc[long_only, "exp_ret"],
-        s=2,
-        c="slategray",
-    )
-    if SHORT_SELLING:
-        plt.scatter(
-            table.loc[~long_only, "std_dev"],
-            table.loc[~long_only, "exp_ret"],
-            s=2,
-            c="lightgray",
-            label="Short-selling region",
-        )
+    plt.scatter(table["std_dev"], table["exp_ret"], s=2, c="slategray")
     plt.scatter(
         mvp_stats[0], mvp_stats[1], s=60, c="red", label="Minimum-variance portfolio"
     )
@@ -406,8 +367,6 @@ def main():
             exp_ret,
             std_dev,
             cov,
-            w_mvp,
-            w_tp,
             (std_dev_mvp, exp_ret_mvp),
             (std_dev_tp, exp_ret_tp),
         )

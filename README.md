@@ -32,7 +32,6 @@ The following constants at the top of `portfolio_analysis.py` can be edited:
 | `PERIOD_MULTIPLIER` | `52` | Number of intervals per year, used to annualize the statistics. It must be changed together with `INTERVAL` (e.g. 12 for `"1mo"`). |
 | `MIN_OBSERVATIONS` | `30` | Minimum number of overlapping returns required to perform the calculations. |
 | `MAX_RETRIES` | `2` | Number of times a ticker can be re-entered after an invalid or repeated one. |
-| `SHORT_SELLING` | `False` | If `False`, portfolio weights are limited to 0%-100% (long-only). If `True`, short positions are allowed and the plot also shows the short-selling region. |
 
 ### Methodology
 
@@ -40,6 +39,7 @@ The following constants at the top of `portfolio_analysis.py` can be edited:
 - Arithmetic returns are used because the return of a portfolio is the weighted sum of the returns of its assets, which the minimum-variance and tangency portfolio formulas rely on.
 - The expected return is a historical average, not a forecast. It is higher than the compound (geometric) annual growth actually obtained, by approximately half the variance.
 - Only the dates where both assets have a return are used, and the current unfinished week is excluded.
+- Portfolio weights are limited to 0%-100% (long-only, no short selling).
 - If no portfolio is expected to beat the risk-free asset (e.g. both risk premia are negative), the tangency portfolio formula is not valid. The program then shows a warning and uses the long-only portfolio with the highest Sharpe ratio.
 
 ### Tests

@@ -29,7 +29,7 @@ class TangencyPortfolioTest(unittest.TestCase):
         self.assertAlmostEqual(w.iloc[0, 0], 0.5)
         self.assertEqual(output, "")
 
-    def test_weight_clamped_without_short_selling(self):
+    def test_weight_is_clamped_to_long_only(self):
         w, _ = tangency([10, 11], [20, 30], 500, 2)
         self.assertEqual(w.iloc[:, 0].tolist(), [1, 0])
 
@@ -48,26 +48,15 @@ class TangencyPortfolioTest(unittest.TestCase):
         self.assertIn("Warning", output)
         self.assertTrue(w.iloc[:, 0].between(0, 1).all())
 
-    def test_short_selling_undefined_case_warns_and_falls_back(self):
-        with patch.object(pa, "SHORT_SELLING", True):
-            w, output = tangency([1, 3], [20, 30], 0, 5)
-        self.assertIn("undefined with short selling", output)
-        self.assertTrue(w.iloc[:, 0].between(0, 1).all())
-
 
 class PortfolioTableTest(unittest.TestCase):
     exp_ret = pd.Series([10, 20], index=TICKERS)
     std_dev = pd.Series([20, 30], index=TICKERS)
 
-    def test_default_range_is_long_only(self):
+    def test_weights_span_zero_to_one(self):
         table = pa.portfolio_table(self.exp_ret, self.std_dev, 0)
         self.assertEqual(table["w_1"].iloc[0], 0)
         self.assertEqual(table["w_1"].iloc[-1], 1)
-
-    def test_custom_range_includes_short_positions(self):
-        table = pa.portfolio_table(self.exp_ret, self.std_dev, 0, w_min=-0.5, w_max=1.5)
-        self.assertAlmostEqual(table["w_1"].iloc[0], -0.5)
-        self.assertAlmostEqual(table["w_1"].iloc[-1], 1.5)
         self.assertTrue(np.allclose(table["w_1"] + table["w_2"], 1))
 
 
