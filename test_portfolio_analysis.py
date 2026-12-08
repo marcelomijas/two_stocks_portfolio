@@ -301,5 +301,17 @@ class InputTickersTest(unittest.TestCase):
         self.assertEqual(output.count("Invalid ticker symbol"), 3)
 
 
+class SharpeRatioTest(unittest.TestCase):
+    def test_scalars_and_series(self):
+        self.assertAlmostEqual(pa.sharpe_ratio(10.0, 20.0, 2.0), 0.4)
+        series = pa.sharpe_ratio(
+            pd.Series([10.0, 20.0], index=TICKERS),
+            pd.Series([20.0, 30.0], index=TICKERS),
+            2.0,
+        )
+        self.assertIsInstance(series, pd.Series)
+        self.assertAlmostEqual(series["BBB"], 0.6)
+
+
 if __name__ == "__main__":
     unittest.main()

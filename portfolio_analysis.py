@@ -1,4 +1,5 @@
 import logging
+from typing import TypeVar
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -8,6 +9,9 @@ from os import system, name
 
 # yfinance logs raw HTTP errors for unknown tickers; the program reports them itself
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+
+# Sharpe ratio inputs are either scalars (a portfolio) or Series (one value per asset)
+Numeric = TypeVar("Numeric", float, pd.Series)
 
 # exp_ret = expected return
 # std_dev = standard deviation
@@ -237,7 +241,7 @@ def tangency_portfolio(
                 "Showing the maximum (least negative) Sharpe ratio portfolio."
             )
         table = portfolio_table(exp_ret, std_dev, cov)
-        sharpe = (table["exp_ret"] - rf) / table["std_dev"].replace(0, np.nan)
+        sharpe = sharpe_ratio(table["exp_ret"], table["std_dev"].replace(0, np.nan), rf)
         w_1 = table.loc[sharpe.idxmax(), "w_1"]
     w_2 = 1 - w_1
     return pd.DataFrame([w_1, w_2], index=tickers, columns=["weights"])
@@ -256,8 +260,8 @@ def portfolio_stats(
     return exp_ret_p[0], std_dev_p[0]
 
 
-def sharpe_ratio(exp_ret: pd.Series, std_dev: pd.Series, rf: float) -> float:
-    """Calculate and return the Sharpe ratio."""
+def sharpe_ratio(exp_ret: Numeric, std_dev: Numeric, rf: float) -> Numeric:
+    """Calculate and return the Sharpe ratio (a Series if given Series)."""
     return (exp_ret - rf) / std_dev
 
 
