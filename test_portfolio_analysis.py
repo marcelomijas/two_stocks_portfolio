@@ -318,6 +318,54 @@ class SharpeRatioTest(unittest.TestCase):
         self.assertAlmostEqual(series["BBB"], 0.6)
 
 
+class AnalyzeTest(unittest.TestCase):
+    prices = pd.DataFrame(
+        {"AAA": np.linspace(100, 160, 41), "BBB": 100 * 1.01 ** np.arange(41) },
+        index=pd.date_range("2026-01-05", periods=41, freq="W-MON"),
+    )
+
+    def analyze(self, rf=2.0):
+        with redirect_stdout(io.StringIO()):
+            return pa.analyze(self.prices, rf)
+
+    def test_results_are_consistent_with_the_building_blocks(self):
+        analysis = self.analyze()
+        with redirect_stdout(io.StringIO()):
+            exp_ret, std_dev, cov, corr = pa.assets_stats(self.prices)
+        self.assertAlmostEqual(analysis.cov, cov)
+        self.assertAlmostEqual(analysis.corr, corr)
+        for portfolio in (analysis.mvp, analysis.tp):
+            self.assertAlmostEqual(portfolio.weights["weights"].sum(), 1)
+            self.assertAlmostEqual(
+                portfolio.sharpe, (portfolio.exp_ret - 2.0) / portfolio.std_dev
+            )
+        self.assertGreaterEqual(analysis.tp.sharpe, analysis.mvp.sharpe - 1e-9)
+        self.assertGreaterEqual(analysis.tp.sharpe, analysis.sharpe.max() - 1e-9)
+
+    def test_analyze_does_not_ask_for_input(self):
+        with patch("builtins.input", side_effect=AssertionError("input blocked")):
+            self.analyze()
+
+
+class PrintPortfolioTest(unittest.TestCase):
+    def test_output_format(self):
+        weights = pa.weights_frame(pd.Index(TICKERS, name="Ticker"), 0.25)
+        portfolio = pa.Portfolio(weights, 12.34567, 8.0, 1.25)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            pa.print_portfolio("Test portfolio", portfolio)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], "")
+        self.assertEqual(lines[1], "Test portfolio:")
+        self.assertEqual(lines[-3:], [
+            "Expected return     12.346",
+            "Standard deviation  8.000",
+            "Sharpe ratio        1.250",
+        ])
+        self.assertIn("0.25", lines[3])
+        self.assertIn("0.75", lines[3])
+
+
 class PortfolioStatsTest(unittest.TestCase):
     def test_equal_weights_return_python_floats(self):
         exp_ret = pd.Series([10.0, 20.0], index=TICKERS)

@@ -2,6 +2,7 @@
 
 import logging
 import sys
+from dataclasses import dataclass
 from typing import TypeVar
 
 import matplotlib.pyplot as plt
@@ -195,9 +196,18 @@ def pair(values: pd.Series) -> tuple[float, float]:
     return float(values.iloc[0]), float(values.iloc[1])
 
 
+def clamp(w_1: float) -> float:
+    """Restrict a weight to the long-only range 0-1."""
+    return min(max(w_1, 0), 1)
+
+
+def weights_frame(tickers: pd.Index, w_1: float) -> pd.DataFrame:
+    """Return the weights of a two-asset portfolio as a DataFrame."""
+    return pd.DataFrame([w_1, 1 - w_1], index=tickers, columns=["weights"])
+
+
 def minimum_variance_portfolio(std_dev: pd.Series, cov: float) -> pd.DataFrame:
     """Calculate the minimum-variance portfolio weights."""
-    tickers = std_dev.index
     std_dev_1, std_dev_2 = pair(std_dev)
     var_1, var_2 = std_dev_1**2, std_dev_2**2
     denominator = var_1 + var_2 - 2 * cov
@@ -209,10 +219,8 @@ def minimum_variance_portfolio(std_dev: pd.Series, cov: float) -> pd.DataFrame:
         )
         w_1 = 0.5
     else:
-        w_1 = (var_2 - cov) / denominator
-        w_1 = min(max(w_1, 0), 1)
-    w_2 = 1 - w_1
-    return pd.DataFrame([w_1, w_2], index=tickers, columns=["weights"])
+        w_1 = clamp((var_2 - cov) / denominator)
+    return weights_frame(std_dev.index, w_1)
 
 
 def tangency_portfolio(
@@ -225,7 +233,6 @@ def tangency_portfolio(
     the minimum Sharpe ratio portfolio or is undefined, so the long-only portfolio
     with the highest Sharpe ratio is used instead and a warning is printed.
     """
-    tickers = exp_ret.index
     exp_ret_1, exp_ret_2 = pair(exp_ret)
     std_dev_1, std_dev_2 = pair(std_dev)
     var_1, var_2 = std_dev_1**2, std_dev_2**2
@@ -233,7 +240,7 @@ def tangency_portfolio(
     numerator = rp_1 * var_2 - rp_2 * cov
     denominator = rp_1 * var_2 + rp_2 * var_1 - (rp_1 + rp_2) * cov
     if denominator > 0:
-        w_1 = min(max(numerator / denominator, 0), 1)
+        w_1 = clamp(numerator / denominator)
     else:
         print(
             "Warning: no portfolio is expected to beat the risk-free asset. "
@@ -241,9 +248,8 @@ def tangency_portfolio(
         )
         table = portfolio_table(exp_ret, std_dev, cov)
         sharpe = sharpe_ratio(table["exp_ret"], table["std_dev"].replace(0, np.nan), rf)
-        w_1 = table.loc[sharpe.idxmax(), "w_1"]
-    w_2 = 1 - w_1
-    return pd.DataFrame([w_1, w_2], index=tickers, columns=["weights"])
+        w_1 = float(table["w_1"].to_numpy()[sharpe.argmax()])
+    return weights_frame(exp_ret.index, w_1)
 
 
 def portfolio_stats(
@@ -261,6 +267,42 @@ def portfolio_stats(
 def sharpe_ratio(exp_ret: Numeric, std_dev: Numeric, rf: float) -> Numeric:
     """Calculate and return the Sharpe ratio (a Series if given Series)."""
     return (exp_ret - rf) / std_dev
+
+
+@dataclass
+class Portfolio:
+    """Weights and statistics of a two-asset portfolio."""
+
+    weights: pd.DataFrame
+    exp_ret: float
+    std_dev: float
+    sharpe: float
+
+
+def build_portfolio(
+    weights: pd.DataFrame,
+    exp_ret: pd.Series,
+    std_dev: pd.Series,
+    cov: float,
+    rf: float,
+) -> Portfolio:
+    """Calculate the statistics of the portfolio with the given weights."""
+    exp_ret_p, std_dev_p = portfolio_stats(exp_ret, std_dev, cov, weights)
+    return Portfolio(weights, exp_ret_p, std_dev_p, sharpe_ratio(exp_ret_p, std_dev_p, rf))
+
+
+@dataclass
+class Analysis:
+    """Statistics of the assets and the two optimal portfolios."""
+
+    rf: float
+    exp_ret: pd.Series
+    std_dev: pd.Series
+    cov: float
+    corr: float
+    sharpe: pd.Series
+    mvp: Portfolio
+    tp: Portfolio
 
 
 def portfolio_table(
@@ -284,23 +326,28 @@ def portfolio_table(
     return table
 
 
-def plot_opportunity_set(
-    exp_ret: pd.Series,
-    std_dev: pd.Series,
-    cov: float,
-    mvp_stats: tuple[float, float],
-    tp_stats: tuple[float, float],
-) -> None:
+def plot_opportunity_set(analysis: Analysis) -> None:
     """Plot the investment opportunity set with the assets and both portfolios."""
-    table = portfolio_table(exp_ret, std_dev, cov)
+    exp_ret, std_dev = analysis.exp_ret, analysis.std_dev
+    table = portfolio_table(exp_ret, std_dev, analysis.cov)
 
     plt.xlabel("Risk (standard deviation)")
     plt.ylabel("Return (expected return)")
     plt.scatter(table["std_dev"], table["exp_ret"], s=2, c="slategray")
     plt.scatter(
-        mvp_stats[0], mvp_stats[1], s=60, c="red", label="Minimum-variance portfolio"
+        analysis.mvp.std_dev,
+        analysis.mvp.exp_ret,
+        s=60,
+        c="red",
+        label="Minimum-variance portfolio",
     )
-    plt.scatter(tp_stats[0], tp_stats[1], s=40, c="green", label="Tangency portfolio")
+    plt.scatter(
+        analysis.tp.std_dev,
+        analysis.tp.exp_ret,
+        s=40,
+        c="green",
+        label="Tangency portfolio",
+    )
     for i, marker in enumerate(("1", "2")):
         plt.scatter(
             std_dev.iloc[i],
@@ -327,6 +374,56 @@ def main() -> int:
     return 0
 
 
+def analyze(hist_prices: pd.DataFrame, rf: float) -> Analysis:
+    """Calculate the statistics of the assets and both optimal portfolios.
+
+    Raises ValueError if the prices are not enough. It does not ask for input;
+    the only output is the sample description and any warning.
+    """
+    exp_ret, std_dev, cov, corr = assets_stats(hist_prices)
+    mvp = build_portfolio(
+        minimum_variance_portfolio(std_dev, cov), exp_ret, std_dev, cov, rf
+    )
+    tp = build_portfolio(
+        tangency_portfolio(exp_ret, std_dev, cov, rf), exp_ret, std_dev, cov, rf
+    )
+    return Analysis(
+        rf, exp_ret, std_dev, cov, corr, sharpe_ratio(exp_ret, std_dev, rf), mvp, tp
+    )
+
+
+def print_portfolio(title: str, portfolio: Portfolio) -> None:
+    """Print the weights and statistics of a portfolio."""
+    print(f"\n{title}:")
+    print(portfolio.weights.T.round(3))
+    print(f"Expected return     {portfolio.exp_ret:.3f}")
+    print(f"Standard deviation  {portfolio.std_dev:.3f}")
+    print(f"Sharpe ratio        {portfolio.sharpe:.3f}")
+
+
+def show_results(analysis: Analysis) -> None:
+    """Print the results and, if the user wants, plot the opportunity set."""
+    print(
+        pd.concat(
+            [analysis.exp_ret, analysis.std_dev, analysis.sharpe],
+            axis=1,
+            keys=["Expected return", "Standard deviation", "Sharpe ratio"],
+        ).T.round(3)
+    )
+    print(f"Covariance  {analysis.cov:.3f}")
+    print(f"Correlation {analysis.corr:.3f}")
+    print(
+        "Annualized from weekly arithmetic returns "
+        f"(mean x {PERIOD_MULTIPLIER}, std x sqrt({PERIOD_MULTIPLIER}))"
+    )
+    print_portfolio("Minimum-variance portfolio", analysis.mvp)
+    print_portfolio("Tangency portfolio", analysis.tp)
+
+    plot_ios = input("\nPlot the investment opportunity set? [Y/n] ")
+    if plot_ios not in ("n", "N"):
+        plot_opportunity_set(analysis)
+
+
 def run_analysis() -> None:
     """Ask for the assets, download the data and show the results.
 
@@ -339,51 +436,8 @@ def run_analysis() -> None:
     input("Download complete. Press Enter to perform the calculations ")
     system("cls" if name == "nt" else "clear")
     print(f"rf = {rf:.2f}")
-
     print("\nPerformance statistics:")
-    exp_ret, std_dev, cov, corr = assets_stats(hist_prices)
-    sharpe = sharpe_ratio(exp_ret, std_dev, rf)
-    print(
-        pd.concat(
-            [exp_ret, std_dev, sharpe],
-            axis=1,
-            keys=["Expected return", "Standard deviation", "Sharpe ratio"],
-        ).T.round(3)
-    )
-    print(f"Covariance  {cov:.3f}")
-    print(f"Correlation {corr:.3f}")
-    print(
-        "Annualized from weekly arithmetic returns "
-        f"(mean x {PERIOD_MULTIPLIER}, std x sqrt({PERIOD_MULTIPLIER}))"
-    )
-
-    print("\nMinimum-variance portfolio:")
-    w_mvp = minimum_variance_portfolio(std_dev, cov)
-    print(w_mvp.T.round(3))
-    exp_ret_mvp, std_dev_mvp = portfolio_stats(exp_ret, std_dev, cov, w_mvp)
-    sharpe_mvp = sharpe_ratio(exp_ret_mvp, std_dev_mvp, rf)
-    print(f"Expected return     {exp_ret_mvp:.3f}")
-    print(f"Standard deviation  {std_dev_mvp:.3f}")
-    print(f"Sharpe ratio        {sharpe_mvp:.3f}")
-
-    print("\nTangency portfolio:")
-    w_tp = tangency_portfolio(exp_ret, std_dev, cov, rf)
-    print(w_tp.T.round(3))
-    exp_ret_tp, std_dev_tp = portfolio_stats(exp_ret, std_dev, cov, w_tp)
-    sharpe_tp = sharpe_ratio(exp_ret_tp, std_dev_tp, rf)
-    print(f"Expected return     {exp_ret_tp:.3f}")
-    print(f"Standard deviation  {std_dev_tp:.3f}")
-    print(f"Sharpe ratio        {sharpe_tp:.3f}")
-
-    plot_ios = input("\nPlot the investment opportunity set? [Y/n] ")
-    if plot_ios not in ("n", "N"):
-        plot_opportunity_set(
-            exp_ret,
-            std_dev,
-            cov,
-            (std_dev_mvp, exp_ret_mvp),
-            (std_dev_tp, exp_ret_tp),
-        )
+    show_results(analyze(hist_prices, rf))
 
 
 if __name__ == "__main__":
