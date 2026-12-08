@@ -92,6 +92,12 @@ class AssetsStatsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overlapping observations"):
             self.stats(self.prices(n=20))
 
+    def test_asset_without_price_variation_raises(self):
+        prices = self.prices()
+        prices["BBB"] = 50.0
+        with self.assertRaisesRegex(ValueError, "BBB has no price variation"):
+            self.stats(prices)
+
     def test_other_than_two_assets_raises(self):
         prices = self.prices()
         for bad in (prices[["AAA"]], prices.assign(CCC=prices["AAA"])):
@@ -307,6 +313,19 @@ class InputTickersTest(unittest.TestCase):
 
 
 class SharpeRatioTest(unittest.TestCase):
+    def test_zero_risk_follows_floating_point_rules(self):
+        self.assertEqual(pa.sharpe_ratio(10.0, 0.0, 2.0), float("inf"))
+        self.assertEqual(pa.sharpe_ratio(1.0, 0.0, 2.0), float("-inf"))
+        self.assertTrue(np.isnan(pa.sharpe_ratio(2.0, 0.0, 2.0)))
+
+    def test_zero_risk_portfolio_with_perfectly_negative_correlation(self):
+        exp_ret = pd.Series([20.0, 3.0], index=TICKERS)
+        std_dev = pd.Series([20.0, 30.0], index=TICKERS)
+        weights = pa.minimum_variance_portfolio(std_dev, -600.0)
+        portfolio = pa.build_portfolio(weights, exp_ret, std_dev, -600.0, 5.0)
+        self.assertAlmostEqual(portfolio.exp_ret, 13.2)
+        self.assertAlmostEqual(portfolio.std_dev, 0, places=6)
+
     def test_scalars_and_series(self):
         self.assertAlmostEqual(pa.sharpe_ratio(10.0, 20.0, 2.0), 0.4)
         series = pa.sharpe_ratio(

@@ -3,7 +3,7 @@
 import logging
 import sys
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import TypeVar, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -186,6 +186,9 @@ def assets_stats(
     )
     exp_ret = assets_returns.mean() * PERIOD_MULTIPLIER
     std_dev = assets_returns.std() * np.sqrt(PERIOD_MULTIPLIER)
+    for ticker, value in std_dev.items():
+        if not value > 0:
+            raise ValueError(f"{ticker} has no price variation in the sample")
     cov = float(assets_returns.cov().to_numpy()[0, 1]) * PERIOD_MULTIPLIER
     corr = float(assets_returns.corr().to_numpy()[0, 1])
     return exp_ret, std_dev, cov, corr
@@ -265,8 +268,14 @@ def portfolio_stats(
 
 
 def sharpe_ratio(exp_ret: Numeric, std_dev: Numeric, rf: float) -> Numeric:
-    """Calculate and return the Sharpe ratio (a Series if given Series)."""
-    return (exp_ret - rf) / std_dev
+    """Calculate and return the Sharpe ratio (a Series if given Series).
+
+    A zero-risk portfolio gives inf (or -inf, or nan) instead of raising an error.
+    """
+    if isinstance(exp_ret, pd.Series) or isinstance(std_dev, pd.Series):
+        return (exp_ret - rf) / std_dev
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return cast(Numeric, float(np.float64(exp_ret - rf) / np.float64(std_dev)))
 
 
 @dataclass

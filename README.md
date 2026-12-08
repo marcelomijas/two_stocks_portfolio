@@ -41,6 +41,7 @@ The following constants at the top of `portfolio_analysis.py` can be edited:
 - Only the dates where both assets have a return are used, and the current unfinished week is excluded.
 - Portfolio weights are limited to 0%-100% (long-only, no short selling).
 - If no portfolio is expected to beat the risk-free asset (e.g. both risk premia are negative), the tangency portfolio formula is not valid. The program then shows a warning and uses the long-only portfolio with the highest Sharpe ratio.
+- A portfolio with zero risk (e.g. two assets with a correlation of exactly -1) has a Sharpe ratio of `inf`. An asset whose price does not change in the sample is rejected.
 
 ### Tests
 
