@@ -1,4 +1,7 @@
+"""Minimum-variance and tangency portfolio analysis for exactly two assets."""
+
 import logging
+import sys
 from typing import TypeVar
 
 import matplotlib.pyplot as plt
@@ -77,8 +80,7 @@ def input_tickers() -> list[str]:
                 tickers.append(symbol)
                 break
         else:
-            input("Too many failed attempts\nProgram finished ")
-            exit()
+            raise ValueError("Too many failed attempts")
     return tickers
 
 
@@ -161,8 +163,13 @@ def assets_stats(
     historical average, and it is higher than the compound (geometric) growth.
 
     Only the dates where both assets have a return are used, so every statistic
-    is computed on the same sample.
+    is computed on the same sample. Raises ValueError unless there are exactly two
+    assets and enough observations.
     """
+    if assets_hist_close.shape[1] != 2:
+        raise ValueError(
+            f"Exactly two assets are needed, got {assets_hist_close.shape[1]}"
+        )
     assets_returns = (
         assets_hist_close.pct_change(fill_method=None).dropna(how="any") * 100
     )
@@ -183,10 +190,16 @@ def assets_stats(
     return exp_ret, std_dev, cov, corr
 
 
+def pair(values: pd.Series) -> tuple[float, float]:
+    """Return the values of a two-asset Series as floats."""
+    return float(values.iloc[0]), float(values.iloc[1])
+
+
 def minimum_variance_portfolio(std_dev: pd.Series, cov: float) -> pd.DataFrame:
     """Calculate the minimum-variance portfolio weights."""
     tickers = std_dev.index
-    var_1, var_2 = std_dev.iloc[0] ** 2, std_dev.iloc[1] ** 2
+    std_dev_1, std_dev_2 = pair(std_dev)
+    var_1, var_2 = std_dev_1**2, std_dev_2**2
     denominator = var_1 + var_2 - 2 * cov
     if abs(denominator) <= 1e-9 * (var_1 + var_2):
         print(
@@ -213,8 +226,9 @@ def tangency_portfolio(
     with the highest Sharpe ratio is used instead and a warning is printed.
     """
     tickers = exp_ret.index
-    exp_ret_1, exp_ret_2 = exp_ret.iloc[0], exp_ret.iloc[1]
-    var_1, var_2 = std_dev.iloc[0] ** 2, std_dev.iloc[1] ** 2
+    exp_ret_1, exp_ret_2 = pair(exp_ret)
+    std_dev_1, std_dev_2 = pair(std_dev)
+    var_1, var_2 = std_dev_1**2, std_dev_2**2
     rp_1, rp_2 = exp_ret_1 - rf, exp_ret_2 - rf
     numerator = rp_1 * var_2 - rp_2 * cov
     denominator = rp_1 * var_2 + rp_2 * var_1 - (rp_1 + rp_2) * cov
@@ -236,13 +250,12 @@ def portfolio_stats(
     exp_ret: pd.Series, std_dev: pd.Series, cov: float, w: pd.DataFrame
 ) -> tuple[float, float]:
     """Calculate the expected return and standard deviation of the portfolio."""
-    exp_ret_1, exp_ret_2 = exp_ret.iloc[0], exp_ret.iloc[1]
-    std_dev_1, std_dev_2 = std_dev.iloc[0], std_dev.iloc[1]
-    w_1, w_2 = w.iloc[0].values, w.iloc[1].values
+    exp_ret_1, exp_ret_2 = pair(exp_ret)
+    std_dev_1, std_dev_2 = pair(std_dev)
+    w_1, w_2 = (float(weight) for weight in w.to_numpy()[:2, 0])
     exp_ret_p = w_1 * exp_ret_1 + w_2 * exp_ret_2
     var_p = (w_1 * std_dev_1) ** 2 + (w_2 * std_dev_2) ** 2 + 2 * w_1 * w_2 * cov
-    std_dev_p = np.sqrt(var_p)
-    return exp_ret_p[0], std_dev_p[0]
+    return exp_ret_p, float(np.sqrt(var_p))
 
 
 def sharpe_ratio(exp_ret: Numeric, std_dev: Numeric, rf: float) -> Numeric:
@@ -257,8 +270,8 @@ def portfolio_table(
     step: float = 0.001,
 ) -> pd.DataFrame:
     """Generate a table of portfolio statistics for w_1 from 0 to 1."""
-    exp_ret_1, exp_ret_2 = exp_ret.iloc[0], exp_ret.iloc[1]
-    std_dev_1, std_dev_2 = std_dev.iloc[0], std_dev.iloc[1]
+    exp_ret_1, exp_ret_2 = pair(exp_ret)
+    std_dev_1, std_dev_2 = pair(std_dev)
     table = pd.DataFrame({"w_1": np.linspace(0, 1, round(1 / step) + 1)})
     table["w_2"] = 1 - table["w_1"]
     table["exp_ret"] = table["w_1"] * exp_ret_1 + table["w_2"] * exp_ret_2
@@ -303,31 +316,32 @@ def plot_opportunity_set(
     plt.close()
 
 
-def main():
-    """Main function to execute the portfolio analysis."""
+def main() -> int:
+    """Run the portfolio analysis and return the exit code (0 if successful)."""
     print(BANNER)
+    try:
+        run_analysis()
+    except ValueError as error:
+        print(error)
+        return 1
+    return 0
+
+
+def run_analysis() -> None:
+    """Ask for the assets, download the data and show the results.
+
+    Raises ValueError if the analysis cannot be performed.
+    """
     tickers = input_tickers()
     tickers.sort()
-    try:
-        hist_prices = download_assets(tickers)
-    except ValueError as error:
-        input(f"{error}\nProgram finished ")
-        return
-    try:
-        rf = download_rf()
-    except ValueError as error:
-        input(f"{error}\nProgram finished ")
-        return
+    hist_prices = download_assets(tickers)
+    rf = download_rf()
     input("Download complete. Press Enter to perform the calculations ")
     system("cls" if name == "nt" else "clear")
     print(f"rf = {rf:.2f}")
 
     print("\nPerformance statistics:")
-    try:
-        exp_ret, std_dev, cov, corr = assets_stats(hist_prices)
-    except ValueError as error:
-        input(f"{error}\nProgram finished ")
-        return
+    exp_ret, std_dev, cov, corr = assets_stats(hist_prices)
     sharpe = sharpe_ratio(exp_ret, std_dev, rf)
     print(
         pd.concat(
@@ -371,8 +385,8 @@ def main():
             (std_dev_tp, exp_ret_tp),
         )
 
-    input("\nProgram finished ")
-
 
 if __name__ == "__main__":
-    main()
+    exit_code = main()
+    input("\nProgram finished ")
+    sys.exit(exit_code)

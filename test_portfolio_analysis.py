@@ -1,4 +1,5 @@
 import io
+import contextlib
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
@@ -90,6 +91,12 @@ class AssetsStatsTest(unittest.TestCase):
     def test_too_few_observations_raises(self):
         with self.assertRaisesRegex(ValueError, "overlapping observations"):
             self.stats(self.prices(n=20))
+
+    def test_other_than_two_assets_raises(self):
+        prices = self.prices()
+        for bad in (prices[["AAA"]], prices.assign(CCC=prices["AAA"])):
+            with self.assertRaisesRegex(ValueError, "Exactly two assets"):
+                self.stats(bad)
 
 
 class DownloadAssetsTest(unittest.TestCase):
@@ -241,7 +248,8 @@ class InputTickersTest(unittest.TestCase):
         ), redirect_stdout(out):
             try:
                 return pa.input_tickers(), out.getvalue()
-            except SystemExit:
+            except ValueError as error:
+                self.assertEqual(str(error), "Too many failed attempts")
                 return None, out.getvalue()
 
     def test_valid_tickers(self):
@@ -284,13 +292,13 @@ class InputTickersTest(unittest.TestCase):
         self.assertEqual(tickers, ["AAA", "BBB"])
         self.assertIn("AAA was already selected", output)
 
-    def test_repeating_the_same_symbol_exits_after_two_retries(self):
+    def test_repeating_the_same_symbol_raises_after_two_retries(self):
         lookups = {"AAA": self.info("AAA")}
         tickers, output = self.run_input_tickers(["AAA"] * 4 + [""], lookups)
         self.assertIsNone(tickers)
         self.assertEqual(output.count("already selected"), 3)
 
-    def test_exits_after_two_retries(self):
+    def test_raises_after_two_retries(self):
         lookups = {"ZZZ": ValueError("Invalid ticker symbol")}
         answers = ["ZZZ", "ZZZ", "ZZZ", ""]
         tickers, output = self.run_input_tickers(answers, lookups)
@@ -308,6 +316,46 @@ class SharpeRatioTest(unittest.TestCase):
         )
         self.assertIsInstance(series, pd.Series)
         self.assertAlmostEqual(series["BBB"], 0.6)
+
+
+class PortfolioStatsTest(unittest.TestCase):
+    def test_equal_weights_return_python_floats(self):
+        exp_ret = pd.Series([10.0, 20.0], index=TICKERS)
+        std_dev = pd.Series([20.0, 30.0], index=TICKERS)
+        weights = pd.DataFrame([0.5, 0.5], index=TICKERS, columns=["weights"])
+        exp_ret_p, std_dev_p = pa.portfolio_stats(exp_ret, std_dev, 0, weights)
+        self.assertIsInstance(exp_ret_p, float)
+        self.assertIsInstance(std_dev_p, float)
+        self.assertAlmostEqual(exp_ret_p, 15)
+        self.assertAlmostEqual(std_dev_p, (0.25 * 400 + 0.25 * 900) ** 0.5)
+
+
+class MainTest(unittest.TestCase):
+    def run_main(self, **patches):
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for target, kwargs in patches.items():
+                stack.enter_context(patch.object(pa, target, **kwargs))
+            stack.enter_context(
+                patch("builtins.input", side_effect=AssertionError("input blocked"))
+            )
+            stack.enter_context(redirect_stdout(out))
+            return pa.main(), out.getvalue()
+
+    def test_download_failure_returns_error_without_blocking(self):
+        code, output = self.run_main(
+            input_tickers={"return_value": TICKERS},
+            download_assets={"side_effect": ValueError("No price data found")},
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("No price data found", output)
+
+    def test_too_many_ticker_attempts_returns_error(self):
+        code, output = self.run_main(
+            input_tickers={"side_effect": ValueError("Too many failed attempts")}
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("Too many failed attempts", output)
 
 
 if __name__ == "__main__":
