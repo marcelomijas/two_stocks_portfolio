@@ -31,7 +31,6 @@ RF_TICKER = "^TNX"
 PERIOD = "1y"
 INTERVAL = "1wk"
 PERIOD_MULTIPLIER = 52
-RISK_FREE_DIVISOR = 10
 SHORT_SELLING = False
 
 
@@ -51,12 +50,12 @@ def input_tickers() -> list[str]:
 
 
 def download_rf(ticker: str = RF_TICKER) -> float:
-    """Download risk-free asset data and return monthly risk-free return."""
+    """Download risk-free asset data and return the annual risk-free return in %."""
     print(f"Risk-free asset: {ticker}")
     ticker_info = yf.Ticker(ticker).info
     print("\t", ticker_info["longName"])
-    rf = ticker_info["previousClose"] / RISK_FREE_DIVISOR
-    return rf
+    # Yahoo quotes ^TNX as an annual yield in percent (e.g. 4.2 = 4.2%)
+    return ticker_info["previousClose"]
 
 
 def download_assets(tickers: list[str]) -> pd.DataFrame:
