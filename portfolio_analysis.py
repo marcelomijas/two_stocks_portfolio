@@ -40,6 +40,7 @@ BANNER = r"""
 """
 
 RF_TICKER = "^TNX"
+RF_CURRENCY = "USD"
 PERIOD = "1y"
 INTERVAL = "1wk"
 PERIOD_MULTIPLIER = 52
@@ -48,10 +49,11 @@ MAX_RETRIES = 2
 ALLOWED_QUOTE_TYPES = ("EQUITY", "ETF", "MUTUALFUND")
 
 
-def lookup_ticker(symbol: str) -> tuple[str, str]:
-    """Return the symbol and name of a ticker, raising ValueError if it is invalid.
+def lookup_ticker(symbol: str) -> tuple[str, str, str | None]:
+    """Return the symbol, name and currency of a ticker.
 
-    Only the instrument types in ALLOWED_QUOTE_TYPES are accepted.
+    Raises ValueError if the ticker is invalid. Only the instrument types in
+    ALLOWED_QUOTE_TYPES are accepted. The currency is None if Yahoo gives none.
     """
     symbol = symbol.strip()
     if not symbol:
@@ -70,16 +72,35 @@ def lookup_ticker(symbol: str) -> tuple[str, str]:
     return (
         info["symbol"],
         info.get("longName") or info.get("shortName") or info["symbol"],
+        info.get("currency"),
     )
+
+
+def warn_currencies(currencies: dict[str, str | None]) -> None:
+    """Warn if the assets use different currencies or not the risk-free one."""
+    known = {symbol: cur for symbol, cur in currencies.items() if cur}
+    if len(set(known.values())) > 1:
+        print(
+            "Warning: the assets are quoted in different currencies "
+            f"({', '.join(known.values())}); returns are not adjusted for "
+            "exchange rates."
+        )
+    for symbol, currency in known.items():
+        if currency != RF_CURRENCY:
+            print(
+                f"Warning: {symbol} is quoted in {currency} but the risk-free "
+                f"rate is in {RF_CURRENCY}."
+            )
 
 
 def input_tickers() -> list[str]:
     """Prompt user to input ticker symbols for two assets."""
-    tickers = []
+    tickers: list[str] = []
+    currencies: dict[str, str | None] = {}
     for i in range(2):
         for _ in range(MAX_RETRIES + 1):
             try:
-                symbol, asset_name = lookup_ticker(
+                symbol, asset_name, currency = lookup_ticker(
                     input(f"Ticker symbol of asset {i+1}: ")
                 )
             except ValueError as error:
@@ -90,11 +111,13 @@ def input_tickers() -> list[str]:
                 if symbol in tickers:
                     print(f"{symbol} was already selected, enter a different ticker")
                     continue
-                print("\t", asset_name)
+                print("\t", f"{asset_name} ({currency})" if currency else asset_name)
                 tickers.append(symbol)
+                currencies[symbol] = currency
                 break
         else:
             raise ValueError("Too many failed attempts")
+    warn_currencies(currencies)
     return tickers
 
 

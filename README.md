@@ -27,6 +27,7 @@ The following constants at the top of `portfolio_analysis.py` can be edited:
 | Constant | Default | Description |
 |---|---|---|
 | `RF_TICKER` | `"^TNX"` | Risk-free asset. Yahoo quotes `^TNX` as an annual yield in percent (e.g. 4.2 means 4.2%), which is used directly as the risk-free rate. Another ticker must be quoted the same way. |
+| `RF_CURRENCY` | `"USD"` | Currency of the risk-free rate. It must be changed together with `RF_TICKER`. The program warns if an asset is quoted in another currency. |
 | `PERIOD` | `"1y"` | Time period of the downloaded data. |
 | `INTERVAL` | `"1wk"` | Data interval. |
 | `PERIOD_MULTIPLIER` | `52` | Number of intervals per year, used to annualize the statistics. It must be changed together with `INTERVAL` (e.g. 12 for `"1mo"`). |
@@ -43,6 +44,7 @@ The following constants at the top of `portfolio_analysis.py` can be edited:
 - Portfolio weights are limited to 0%-100% (long-only, no short selling).
 - If no portfolio is expected to beat the risk-free asset (e.g. both risk premia are negative), the tangency portfolio formula is not valid. The program then shows a warning and uses the long-only portfolio with the highest Sharpe ratio.
 - A portfolio with zero risk (e.g. two assets with a correlation of exactly -1) has a Sharpe ratio of `inf`. An asset whose price does not change in the sample is rejected.
+- Returns are calculated in the quote currency of each asset, with no exchange rate adjustment. Mixing assets quoted in different currencies, or in a currency other than the one of the risk-free rate, distorts the covariance, the Sharpe ratios and the tangency portfolio. The program shows the currency of each asset and warns in those cases.
 
 ### Tests
 
@@ -67,9 +69,9 @@ The GitHub Actions workflow runs them on Windows with Python 3.14.7.
 /_/
 
 Ticker symbol of asset 1: SAN
-         Banco Santander, S.A.
+         Banco Santander, S.A. (USD)
 Ticker symbol of asset 2: TTE
-         TotalEnergies SE
+         TotalEnergies SE (USD)
 Downloading assets: ['SAN', 'TTE']
 [*********************100%***********************]  2 of 2 completed
 Risk-free asset: ^TNX

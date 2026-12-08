@@ -280,6 +280,38 @@ class InputTickersTest(unittest.TestCase):
         self.assertEqual(tickers, ["AAA", "BBB"])
         self.assertIn("Beta", output)
 
+    def test_currency_is_shown_next_to_the_name(self):
+        lookups = {
+            "AAA": self.info("AAA", longName="Alpha", currency="USD"),
+            "BBB": self.info("BBB", longName="Beta"),
+        }
+        tickers, output = self.run_input_tickers(["AAA", "BBB"], lookups)
+        self.assertIn("Alpha (USD)", output)
+        self.assertIn("Beta", output)
+        self.assertNotIn("Beta (", output)
+        self.assertNotIn("Warning", output)
+
+    def test_warning_when_the_assets_have_different_currencies(self):
+        lookups = {
+            "AAA": self.info("AAA", currency="USD"),
+            "BBB": self.info("BBB", currency="EUR"),
+        }
+        tickers, output = self.run_input_tickers(["AAA", "BBB"], lookups)
+        self.assertEqual(tickers, ["AAA", "BBB"])
+        self.assertIn("different currencies (USD, EUR)", output)
+        self.assertIn("BBB is quoted in EUR but the risk-free rate is in USD", output)
+        self.assertNotIn("AAA is quoted", output)
+
+    def test_warning_when_both_assets_differ_from_the_risk_free_currency(self):
+        lookups = {
+            "AAA": self.info("AAA", currency="EUR"),
+            "BBB": self.info("BBB", currency="EUR"),
+        }
+        _, output = self.run_input_tickers(["AAA", "BBB"], lookups)
+        self.assertNotIn("different currencies", output)
+        self.assertIn("AAA is quoted in EUR", output)
+        self.assertIn("BBB is quoted in EUR", output)
+
     def test_invalid_ticker_is_retried(self):
         lookups = {
             "ZZZ": type("FakeTicker", (), {"info": {"trailingPegRatio": None}})(),
