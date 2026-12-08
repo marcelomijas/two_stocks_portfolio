@@ -125,6 +125,90 @@ class DownloadAssetsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "2 different tickers"):
                     pa.download_assets(["AAA", "AAA"])
 
+    def download(self, close):
+        downloaded = pd.concat({"Close": close}, axis=1)
+        with patch.object(pa.yf, "download", return_value=downloaded):
+            with redirect_stdout(io.StringIO()):
+                return pa.download_assets(list(close.columns))
+
+    def test_all_nan_column_is_reported_by_name(self):
+        index = pd.date_range("2026-01-05", periods=3, freq="W-MON")
+        close = pd.DataFrame({"AAA": [1.0, 2.0, 3.0], "ZZZ": np.nan}, index=index)
+        with self.assertRaisesRegex(ValueError, "No price data found for: ZZZ"):
+            self.download(close)
+
+    def test_empty_download_is_reported(self):
+        close = pd.DataFrame(columns=["AAA", "ZZZ"], dtype=float)
+        with self.assertRaisesRegex(ValueError, "No price data found for: AAA, ZZZ"):
+            self.download(close)
+
+    def test_download_without_close_data_is_reported(self):
+        with patch.object(pa.yf, "download", return_value=pd.DataFrame()):
+            with redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(ValueError, "No price data found"):
+                    pa.download_assets(TICKERS)
+
+
+class DownloadRfTest(unittest.TestCase):
+    @staticmethod
+    def fake_ticker(info=None, history=None, info_error=None, history_error=None):
+        class FakeTicker:
+            @property
+            def info(self):
+                if info_error:
+                    raise info_error
+                return info
+
+            def history(self, period):
+                if history_error:
+                    raise history_error
+                return history
+
+        return FakeTicker()
+
+    def download_rf(self, fake):
+        with patch.object(pa.yf, "Ticker", return_value=fake):
+            with redirect_stdout(io.StringIO()) as output:
+                return pa.download_rf("^X"), output.getvalue()
+
+    def test_uses_previous_close_and_long_name(self):
+        info = {"previousClose": 4.2, "regularMarketPrice": 4.3, "longName": "Long"}
+        rf, output = self.download_rf(self.fake_ticker(info))
+        self.assertEqual(rf, 4.2)
+        self.assertIn("Long", output)
+
+    def test_falls_back_to_regular_market_price_and_short_name(self):
+        info = {"regularMarketPrice": 4.3, "shortName": "Short"}
+        rf, output = self.download_rf(self.fake_ticker(info))
+        self.assertEqual(rf, 4.3)
+        self.assertIn("Short", output)
+
+    def test_falls_back_to_last_close_of_history(self):
+        history = pd.DataFrame({"Close": [4.0, 4.1, np.nan]})
+        rf, _ = self.download_rf(self.fake_ticker({}, history))
+        self.assertEqual(rf, 4.1)
+
+    def test_history_is_used_when_info_fails(self):
+        fake = self.fake_ticker(
+            info_error=ConnectionError("rate limited"),
+            history=pd.DataFrame({"Close": [4.0]}),
+        )
+        rf, _ = self.download_rf(fake)
+        self.assertEqual(rf, 4.0)
+
+    def test_failure_raises_clear_error(self):
+        fake = self.fake_ticker(
+            info_error=ConnectionError("offline"),
+            history_error=ConnectionError("offline"),
+        )
+        with self.assertRaisesRegex(ValueError, r"risk-free rate \(\^X\): offline"):
+            self.download_rf(fake)
+
+    def test_no_rate_anywhere_raises_clear_error(self):
+        fake = self.fake_ticker({}, pd.DataFrame({"Close": []}, dtype=float))
+        with self.assertRaisesRegex(ValueError, "Could not download the risk-free rate"):
+            self.download_rf(fake)
+
 
 class MinimumVarianceTest(unittest.TestCase):
     def test_identical_assets_get_equal_weights(self):

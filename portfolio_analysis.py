@@ -19,7 +19,7 @@ logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 # w = portfolio weights
 # sharpe = Sharpe ratio
 # mvp = minimum-variance portfolio
-# omp = tangency portfolio (optimal portfolio)
+# tp = tangency portfolio (optimal portfolio)
 
 BANNER = r"""
  ______                    __           __      
@@ -80,27 +80,64 @@ def input_tickers() -> list[str]:
 
 
 def download_rf(ticker: str = RF_TICKER) -> float:
-    """Download risk-free asset data and return the annual risk-free return in %."""
+    """Download risk-free asset data and return the annual risk-free return in %.
+
+    Raises ValueError if the rate cannot be obtained.
+    """
     print(f"Risk-free asset: {ticker}")
-    ticker_info = yf.Ticker(ticker).info
-    print("\t", ticker_info["longName"])
+    asset = yf.Ticker(ticker)
+    asset_name, rf, errors = ticker, None, []
+    try:
+        info = asset.info
+        asset_name = info.get("longName") or info.get("shortName") or ticker
+        rf = next(
+            (
+                info[key]
+                for key in ("previousClose", "regularMarketPrice")
+                if info.get(key) is not None
+            ),
+            None,
+        )
+    except Exception as error:
+        errors.append(error)
+    if rf is None:
+        try:
+            closes = asset.history(period="5d")["Close"].dropna()
+            rf = closes.iloc[-1] if not closes.empty else None
+        except Exception as error:
+            errors.append(error)
+    if rf is None:
+        reason = f": {errors[-1]}" if errors else ""
+        raise ValueError(f"Could not download the risk-free rate ({ticker}){reason}")
+    print("\t", asset_name)
     # Yahoo quotes ^TNX as an annual yield in percent (e.g. 4.2 = 4.2%)
-    return ticker_info["previousClose"]
+    return float(rf)
 
 
 def download_assets(tickers: list[str]) -> pd.DataFrame:
     """Download historical close prices for the given tickers.
 
     The current, unfinished week is dropped because its return is partial.
-    Raises ValueError if the data does not have one column per ticker.
+    Raises ValueError if the data does not have one column per ticker or if some
+    ticker has no prices at all.
     """
     print(f"Downloading assets: {tickers}")
     hist_prices = yf.download(tickers=tickers, period=PERIOD, interval=INTERVAL)
-    close = hist_prices["Close"]
+    try:
+        close = hist_prices["Close"]
+    except KeyError:
+        close = pd.DataFrame(columns=tickers)
     if close.shape[1] != len(tickers):
         raise ValueError(
             f"Expected data for {len(tickers)} different tickers, "
             f"got {list(close.columns)}"
+        )
+    # yfinance does not raise for failed tickers, it returns empty or all-NaN columns
+    no_data = [ticker for ticker in close.columns if close[ticker].isna().all()]
+    if no_data:
+        raise ValueError(
+            f"No price data found for: {', '.join(no_data)} "
+            "(check the tickers or your connection)"
         )
     today = pd.Timestamp.today().normalize()
     if today.weekday() < 5:
@@ -124,10 +161,10 @@ def assets_stats(
     Only the dates where both assets have a return are used, so every statistic
     is computed on the same sample.
     """
-    assets_retruns = (
+    assets_returns = (
         assets_hist_close.pct_change(fill_method=None).dropna(how="any") * 100
     )
-    n_obs = len(assets_retruns)
+    n_obs = len(assets_returns)
     if n_obs < MIN_OBSERVATIONS:
         raise ValueError(
             f"Only {n_obs} overlapping observations found "
@@ -135,12 +172,12 @@ def assets_stats(
         )
     print(
         f"Sample: {n_obs} observations, "
-        f"{assets_retruns.index[0]:%Y-%m-%d} to {assets_retruns.index[-1]:%Y-%m-%d}"
+        f"{assets_returns.index[0]:%Y-%m-%d} to {assets_returns.index[-1]:%Y-%m-%d}"
     )
-    exp_ret = assets_retruns.mean() * PERIOD_MULTIPLIER
-    std_dev = assets_retruns.std() * np.sqrt(PERIOD_MULTIPLIER)
-    cov = assets_retruns.cov().iloc[0, 1] * PERIOD_MULTIPLIER
-    corr = assets_retruns.corr().iloc[0, 1]
+    exp_ret = assets_returns.mean() * PERIOD_MULTIPLIER
+    std_dev = assets_returns.std() * np.sqrt(PERIOD_MULTIPLIER)
+    cov = assets_returns.cov().iloc[0, 1] * PERIOD_MULTIPLIER
+    corr = assets_returns.corr().iloc[0, 1]
     return exp_ret, std_dev, cov, corr
 
 
@@ -164,7 +201,7 @@ def minimum_variance_portfolio(std_dev: pd.Series, cov: float) -> pd.DataFrame:
         elif w_1 < 0:
             w_1 = 0
     w_2 = 1 - w_1
-    return pd.DataFrame([w_1, w_2], index=tickers, columns=["weigths"])
+    return pd.DataFrame([w_1, w_2], index=tickers, columns=["weights"])
 
 
 def tangency_portfolio(
@@ -203,7 +240,7 @@ def tangency_portfolio(
         sharpe = (table["exp_ret"] - rf) / table["std_dev"].replace(0, np.nan)
         w_1 = table.loc[sharpe.idxmax(), "w_1"]
     w_2 = 1 - w_1
-    return pd.DataFrame([w_1, w_2], index=tickers, columns=["weigths"])
+    return pd.DataFrame([w_1, w_2], index=tickers, columns=["weights"])
 
 
 def portfolio_stats(
@@ -253,16 +290,16 @@ def plot_opportunity_set(
     std_dev: pd.Series,
     cov: float,
     w_mvp: pd.DataFrame,
-    w_omp: pd.DataFrame,
+    w_tp: pd.DataFrame,
     mvp_stats: tuple[float, float],
-    omp_stats: tuple[float, float],
+    tp_stats: tuple[float, float],
     pad: float = 0.25,
 ) -> None:
     """Plot the investment opportunity set with the assets and both portfolios."""
     w_min, w_max = 0, 1
     if SHORT_SELLING:
         # Widen the weight range so both portfolios lie on the plotted curve
-        weights = [0, 1, w_mvp.iloc[0, 0], w_omp.iloc[0, 0]]
+        weights = [0, 1, w_mvp.iloc[0, 0], w_tp.iloc[0, 0]]
         w_min, w_max = min(weights) - pad, max(weights) + pad
     table = portfolio_table(exp_ret, std_dev, cov, w_min=w_min, w_max=w_max)
     long_only = table["w_1"].between(0, 1)
@@ -286,7 +323,7 @@ def plot_opportunity_set(
     plt.scatter(
         mvp_stats[0], mvp_stats[1], s=60, c="red", label="Minimum-variance portfolio"
     )
-    plt.scatter(omp_stats[0], omp_stats[1], s=40, c="green", label="Tangency portfolio")
+    plt.scatter(tp_stats[0], tp_stats[1], s=40, c="green", label="Tangency portfolio")
     for i, marker in enumerate(("1", "2")):
         plt.scatter(
             std_dev.iloc[i],
@@ -312,7 +349,11 @@ def main():
     except ValueError as error:
         input(f"{error}\nProgram finished ")
         return
-    rf = download_rf()
+    try:
+        rf = download_rf()
+    except ValueError as error:
+        input(f"{error}\nProgram finished ")
+        return
     input("Download complete. Press Enter to perform the calculations ")
     system("cls" if name == "nt" else "clear")
     print(f"rf = {rf:.2f}")
@@ -348,13 +389,13 @@ def main():
     print(f"Sharpe ratio        {sharpe_mvp:.3f}")
 
     print("\nTangency portfolio:")
-    w_omp = tangency_portfolio(exp_ret, std_dev, cov, rf)
-    print(w_omp.T.round(3))
-    exp_ret_omp, std_dev_omp = portfolio_stats(exp_ret, std_dev, cov, w_omp)
-    sharpe_omp = sharpe_ratio(exp_ret_omp, std_dev_omp, rf)
-    print(f"Expected return     {exp_ret_omp:.3f}")
-    print(f"Standard deviation  {std_dev_omp:.3f}")
-    print(f"Sharpe ratio        {sharpe_omp:.3f}")
+    w_tp = tangency_portfolio(exp_ret, std_dev, cov, rf)
+    print(w_tp.T.round(3))
+    exp_ret_tp, std_dev_tp = portfolio_stats(exp_ret, std_dev, cov, w_tp)
+    sharpe_tp = sharpe_ratio(exp_ret_tp, std_dev_tp, rf)
+    print(f"Expected return     {exp_ret_tp:.3f}")
+    print(f"Standard deviation  {std_dev_tp:.3f}")
+    print(f"Sharpe ratio        {sharpe_tp:.3f}")
 
     plot_ios = input("\nPlot the investment opportunity set? [Y/n] ")
     if plot_ios not in ("n", "N"):
@@ -363,9 +404,9 @@ def main():
             std_dev,
             cov,
             w_mvp,
-            w_omp,
+            w_tp,
             (std_dev_mvp, exp_ret_mvp),
-            (std_dev_omp, exp_ret_omp),
+            (std_dev_tp, exp_ret_tp),
         )
 
     input("\nProgram finished ")

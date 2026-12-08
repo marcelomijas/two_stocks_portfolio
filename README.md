@@ -67,14 +67,14 @@ Annualized from weekly arithmetic returns (mean x 52, std x sqrt(52))
 
 Minimum-variance portfolio:
 Ticker     SAN    TTE
-weigths  0.419  0.581
+weights  0.419  0.581
 Expected return     25.038
 Standard deviation  19.861
 Sharpe ratio        1.008
 
 Tangency portfolio:
 Ticker    SAN   TTE
-weigths  0.15  0.85
+weights  0.15  0.85
 Expected return     32.545
 Standard deviation  23.289
 Sharpe ratio        1.182
