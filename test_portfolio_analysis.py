@@ -3,6 +3,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
 
 import portfolio_analysis as pa
@@ -49,6 +50,22 @@ class TangencyPortfolioTest(unittest.TestCase):
             w, output = tangency([1, 3], [20, 30], 0, 5)
         self.assertIn("undefined with short selling", output)
         self.assertTrue(w.iloc[:, 0].between(0, 1).all())
+
+
+class PortfolioTableTest(unittest.TestCase):
+    exp_ret = pd.Series([10, 20], index=TICKERS)
+    std_dev = pd.Series([20, 30], index=TICKERS)
+
+    def test_default_range_is_long_only(self):
+        table = pa.portfolio_table(self.exp_ret, self.std_dev, 0)
+        self.assertEqual(table["w_1"].iloc[0], 0)
+        self.assertEqual(table["w_1"].iloc[-1], 1)
+
+    def test_custom_range_includes_short_positions(self):
+        table = pa.portfolio_table(self.exp_ret, self.std_dev, 0, w_min=-0.5, w_max=1.5)
+        self.assertAlmostEqual(table["w_1"].iloc[0], -0.5)
+        self.assertAlmostEqual(table["w_1"].iloc[-1], 1.5)
+        self.assertTrue(np.allclose(table["w_1"] + table["w_2"], 1))
 
 
 if __name__ == "__main__":

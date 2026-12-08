@@ -149,12 +149,18 @@ def sharpe_ratio(exp_ret: pd.Series, std_dev: pd.Series, rf: float) -> float:
 
 
 def portfolio_table(
-    exp_ret: pd.Series, std_dev: pd.Series, cov: float, step: float = 0.001
+    exp_ret: pd.Series,
+    std_dev: pd.Series,
+    cov: float,
+    step: float = 0.001,
+    w_min: float = 0,
+    w_max: float = 1,
 ) -> pd.DataFrame:
-    """Generate a table of portfolio statistics."""
+    """Generate a table of portfolio statistics for w_1 from w_min to w_max."""
     exp_ret_1, exp_ret_2 = exp_ret.iloc[0], exp_ret.iloc[1]
     std_dev_1, std_dev_2 = std_dev.iloc[0], std_dev.iloc[1]
-    table = pd.DataFrame({"w_1": np.arange(0, 1 + step, step).tolist()})
+    n_points = round((w_max - w_min) / step) + 1
+    table = pd.DataFrame({"w_1": np.linspace(w_min, w_max, n_points)})
     table["w_2"] = 1 - table["w_1"]
     table["exp_ret"] = table["w_1"] * exp_ret_1 + table["w_2"] * exp_ret_2
     table["var"] = (
@@ -164,6 +170,62 @@ def portfolio_table(
     )
     table["std_dev"] = np.sqrt(table["var"])
     return table
+
+
+def plot_opportunity_set(
+    exp_ret: pd.Series,
+    std_dev: pd.Series,
+    cov: float,
+    w_mvp: pd.DataFrame,
+    w_omp: pd.DataFrame,
+    mvp_stats: tuple[float, float],
+    omp_stats: tuple[float, float],
+    pad: float = 0.25,
+) -> None:
+    """Plot the investment opportunity set with the assets and both portfolios."""
+    w_min, w_max = 0, 1
+    if SHORT_SELLING:
+        # Widen the weight range so both portfolios lie on the plotted curve
+        weights = [0, 1, w_mvp.iloc[0, 0], w_omp.iloc[0, 0]]
+        w_min, w_max = min(weights) - pad, max(weights) + pad
+    table = portfolio_table(exp_ret, std_dev, cov, w_min=w_min, w_max=w_max)
+    long_only = table["w_1"].between(0, 1)
+
+    plt.xlabel("Risk (standard deviation)")
+    plt.ylabel("Return (expected return)")
+    plt.scatter(
+        table.loc[long_only, "std_dev"],
+        table.loc[long_only, "exp_ret"],
+        s=2,
+        c="slategray",
+    )
+    if SHORT_SELLING:
+        plt.scatter(
+            table.loc[~long_only, "std_dev"],
+            table.loc[~long_only, "exp_ret"],
+            s=2,
+            c="lightgray",
+            label="Short-selling region",
+        )
+    plt.scatter(
+        mvp_stats[0], mvp_stats[1], s=60, c="red", label="Minimum-variance portfolio"
+    )
+    plt.scatter(
+        omp_stats[0], omp_stats[1], s=40, c="green", label="Tangency portfolio"
+    )
+    for i, marker in enumerate(("1", "2")):
+        plt.scatter(
+            std_dev.iloc[i],
+            exp_ret.iloc[i],
+            s=100,
+            c="black",
+            marker=marker,
+            label=exp_ret.index[i],
+        )
+    plt.legend()
+    plt.grid()
+    plt.show()
+    plt.close()
 
 
 def main():
@@ -210,40 +272,15 @@ def main():
 
     plot_ios = input("\nPlot the investment opportunity set? [Y/n] ")
     if plot_ios not in ("n", "N"):
-        table = portfolio_table(exp_ret, std_dev, cov)
-        plt.xlabel("Risk (standard deviation)")
-        plt.ylabel("Return (expected return)")
-        plt.scatter(table["std_dev"], table["exp_ret"], s=2, c="slategray")
-        plt.scatter(
-            std_dev_mvp,
-            exp_ret_mvp,
-            s=60,
-            c="red",
-            label="Minimum-variance portfolio",
+        plot_opportunity_set(
+            exp_ret,
+            std_dev,
+            cov,
+            w_mvp,
+            w_omp,
+            (std_dev_mvp, exp_ret_mvp),
+            (std_dev_omp, exp_ret_omp),
         )
-        plt.scatter(
-            std_dev_omp, exp_ret_omp, s=40, c="green", label="Tangency portfolio"
-        )
-        plt.scatter(
-            table["std_dev"].tail(1),
-            table["exp_ret"].tail(1),
-            s=100,
-            c="black",
-            marker="1",
-            label=exp_ret.index[0],
-        )
-        plt.scatter(
-            table["std_dev"].head(1),
-            table["exp_ret"].head(1),
-            s=100,
-            c="black",
-            marker="2",
-            label=exp_ret.index[1],
-        )
-        plt.legend()
-        plt.grid()
-        plt.show()
-        plt.close()
 
     input("\nProgram finished ")
 
