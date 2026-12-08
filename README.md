@@ -7,7 +7,7 @@ Created by [Marcelo Moreno](https://www.linkedin.com/in/marcelomorenop/) and [Ya
 
 ## Usage
 
-1. Make sure you have Python 3.11 or later and the packages located in `requirements.txt` installed (`pip install -r requirements.txt`).
+1. Make sure you have Python 3.14.7 and the packages located in `requirements.txt` installed (`pip install -r requirements.txt`).
 2. Download and execute `portfolio_analysis.py` with Python.
 3. The program will ask you to introduce the ticker symbol of the first asset of the portfolio. Introduce it and press `Enter`. Repeat the procedure for the second asset. The two tickers must be different. If a ticker is invalid or repeated, the program asks again up to 2 more times before finishing.
 4. The program will download data from the two assets introduced and the risk-free asset.
@@ -52,7 +52,7 @@ Run the unit tests (no network required) with:
 python -m unittest -v test_portfolio_analysis
 ```
 
-The GitHub Actions workflow runs them on Windows with Python 3.11 and 3.13.
+The GitHub Actions workflow runs them on Windows with Python 3.14.7.
 
 ## Demo
 
