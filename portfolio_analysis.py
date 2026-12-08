@@ -78,7 +78,13 @@ def download_assets(tickers: list[str]) -> pd.DataFrame:
 def assets_stats(
     assets_hist_close: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, float, float]:
-    """Calculate statistics for the given assets.
+    """Calculate annualized statistics for the given assets.
+
+    Returns are weekly arithmetic returns in %, annualized by multiplying the mean
+    and the covariance by PERIOD_MULTIPLIER and the standard deviation by its
+    square root. Arithmetic returns are required because the portfolio return is
+    the weighted sum of the asset returns. The expected return is therefore a
+    historical average, and it is higher than the compound (geometric) growth.
 
     Only the dates where both assets have a return are used, so every statistic
     is computed on the same sample.
@@ -281,6 +287,10 @@ def main():
     )
     print(f"Covariance  {cov:.3f}")
     print(f"Correlation {corr:.3f}")
+    print(
+        "Annualized from weekly arithmetic returns "
+        f"(mean x {PERIOD_MULTIPLIER}, std x sqrt({PERIOD_MULTIPLIER}))"
+    )
 
     print("\nMinimum-variance portfolio:")
     w_mvp = minimum_variance_portfolio(std_dev, cov)

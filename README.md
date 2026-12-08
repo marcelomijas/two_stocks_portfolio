@@ -20,6 +20,13 @@ Created by [Marcelo Moreno](https://www.linkedin.com/in/marcelomorenop/) and [Ya
 By default, the program uses a time period of 1 year with 1 week intervals, the 'Close' price, 
 and the risk-free asset is 10 year US bond yield (^TNX). Statistics are calculated as annual.
 
+### Methodology
+
+- Returns are weekly **arithmetic** (simple) returns in %. The expected return and the covariance are annualized by multiplying by 52, and the standard deviation by the square root of 52.
+- Arithmetic returns are used because the return of a portfolio is the weighted sum of the returns of its assets, which the minimum-variance and tangency portfolio formulas rely on.
+- The expected return is a historical average, not a forecast. It is higher than the compound (geometric) annual growth actually obtained, by approximately half the variance.
+- Only the dates where both assets have a return are used, and the current unfinished week is excluded.
+
 ## Demo
 
 ```
@@ -32,43 +39,45 @@ and the risk-free asset is 10 year US bond yield (^TNX). Statistics are calculat
  / .__/\___/_/  \__/_/ \___/_/_/\___/
 /_/
 
-Ticker symbol of asset 1: NVDA
-         NVIDIA Corporation
-Ticker symbol of asset 2: TSLA
-         Tesla, Inc.
-Downloading assets: ['NVDA', 'TSLA']
+Ticker symbol of asset 1: SAN
+         Banco Santander, S.A.
+Ticker symbol of asset 2: TTE
+         TotalEnergies SE
+Downloading assets: ['SAN', 'TTE']
 [*********************100%***********************]  2 of 2 completed
 Risk-free asset: ^TNX
-         CBOE Interest Rate 10 Year T No
+         CBOE Interest Rate 10 Year T Note
 Download complete. Press Enter to perform the calculations
 ```
 
 Pressing `Enter`:
 
 ```
-rf = 0.42
+rf = 5.02
 
 Performance statistics:
-Ticker                NVDA    TSLA
-Expected return     36.298  57.966
-Standard deviation  53.768  66.262
-Sharpe ratio         0.667   0.868
-Covariance  1222.284
-Correlation 0.343
+Sample: 51 observations, 2025-12-15 to 2026-11-30
+Ticker                 SAN     TTE
+Expected return      8.822  36.719
+Standard deviation  32.935  27.435
+Sharpe ratio         0.115   1.155
+Covariance  -102.802
+Correlation -0.114
+Annualized from weekly arithmetic returns (mean x 52, std x sqrt(52))
 
 Minimum-variance portfolio:
-Ticker    NVDA   TSLA
-weigths  0.655  0.345
-Expected return     43.773
-Standard deviation  48.118
-Sharpe ratio        0.901
+Ticker     SAN    TTE
+weigths  0.419  0.581
+Expected return     25.038
+Standard deviation  19.861
+Sharpe ratio        1.008
 
 Tangency portfolio:
-Ticker    NVDA   TSLA
-weigths  0.416  0.584
-Expected return     48.957
-Standard deviation  50.914
-Sharpe ratio        0.953
+Ticker    SAN   TTE
+weigths  0.15  0.85
+Expected return     32.545
+Standard deviation  23.289
+Sharpe ratio        1.182
 
 Plot the investment opportunity set? [Y/n]
 ```
