@@ -117,6 +117,28 @@ class DownloadAssetsTest(unittest.TestCase):
                 result = pa.download_assets(TICKERS)
         self.assertEqual(list(result.index), [index[0]])
 
+    def test_missing_ticker_data_raises(self):
+        index = pd.date_range("2026-01-05", periods=2, freq="W-MON")
+        downloaded = pd.concat({"Close": pd.DataFrame({"AAA": [1.0, 2.0]}, index=index)}, axis=1)
+        with patch.object(pa.yf, "download", return_value=downloaded):
+            with redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(ValueError, "2 different tickers"):
+                    pa.download_assets(["AAA", "AAA"])
+
+
+class MinimumVarianceTest(unittest.TestCase):
+    def test_identical_assets_get_equal_weights(self):
+        std_dev = pd.Series([30.0, 30.0], index=TICKERS)
+        with redirect_stdout(io.StringIO()) as output:
+            w = pa.minimum_variance_portfolio(std_dev, 900.0)
+        self.assertEqual(w.iloc[:, 0].tolist(), [0.5, 0.5])
+        self.assertIn("practically identical", output.getvalue())
+
+    def test_regular_assets_keep_the_closed_form_solution(self):
+        std_dev = pd.Series([20.0, 30.0], index=TICKERS)
+        w = pa.minimum_variance_portfolio(std_dev, 0)
+        self.assertAlmostEqual(w.iloc[0, 0], 900 / 1300)
+
 
 class InputTickersTest(unittest.TestCase):
     @staticmethod
@@ -162,10 +184,30 @@ class InputTickersTest(unittest.TestCase):
         self.assertEqual(output.count("Invalid ticker symbol"), 2)
 
     def test_network_error_is_reported_and_retried(self):
-        lookups = {"AAA": ConnectionError("offline"), "BBB": self.info("BBB")}
-        tickers, output = self.run_input_tickers(["AAA", "BBB", "BBB"], lookups)
+        lookups = {
+            "AAA": ConnectionError("offline"),
+            "BBB": self.info("BBB"),
+            "CCC": self.info("CCC"),
+        }
+        tickers, output = self.run_input_tickers(["AAA", "BBB", "CCC"], lookups)
         self.assertIn("offline", output)
-        self.assertEqual(tickers[0], "BBB")
+        self.assertEqual(tickers, ["BBB", "CCC"])
+
+    def test_same_symbol_is_rejected_even_with_different_spelling(self):
+        lookups = {
+            "aaa": self.info("AAA"),
+            "AAA": self.info("AAA"),
+            "BBB": self.info("BBB"),
+        }
+        tickers, output = self.run_input_tickers(["aaa", "AAA", "BBB"], lookups)
+        self.assertEqual(tickers, ["AAA", "BBB"])
+        self.assertIn("AAA was already selected", output)
+
+    def test_repeating_the_same_symbol_exits_after_two_retries(self):
+        lookups = {"AAA": self.info("AAA")}
+        tickers, output = self.run_input_tickers(["AAA"] * 4 + [""], lookups)
+        self.assertIsNone(tickers)
+        self.assertEqual(output.count("already selected"), 3)
 
     def test_exits_after_two_retries(self):
         lookups = {"ZZZ": ValueError("Invalid ticker symbol")}
