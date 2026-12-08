@@ -80,6 +80,7 @@ Download complete. Press Enter to perform the calculations
 Pressing `Enter`:
 
 ```
+--------------------------------------------------
 rf = 5.02
 
 Performance statistics:

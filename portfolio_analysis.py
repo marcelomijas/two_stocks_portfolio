@@ -9,7 +9,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from os import system
 
 # yfinance logs raw HTTP errors for unknown tickers; the program reports them itself
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -78,7 +77,7 @@ def input_tickers() -> list[str]:
     """Prompt user to input ticker symbols for two assets."""
     tickers = []
     for i in range(2):
-        for attempt in range(MAX_RETRIES + 1):
+        for _ in range(MAX_RETRIES + 1):
             try:
                 symbol, asset_name = lookup_ticker(
                     input(f"Ticker symbol of asset {i+1}: ")
@@ -459,7 +458,7 @@ def run_analysis() -> None:
     hist_prices = download_assets(tickers)
     rf = download_rf()
     input("Download complete. Press Enter to perform the calculations ")
-    system("cls")
+    print("\n" + "-" * 50)
     print(f"rf = {rf:.2f}")
     print("\nPerformance statistics:")
     show_results(analyze(hist_prices, rf))
