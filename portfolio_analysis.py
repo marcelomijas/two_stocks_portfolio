@@ -1,8 +1,13 @@
+import logging
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yfinance as yf
 from os import system, name
+
+# yfinance logs raw HTTP errors for unknown tickers; the program reports them itself
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 # exp_ret = expected return
 # std_dev = standard deviation
@@ -32,20 +37,44 @@ PERIOD = "1y"
 INTERVAL = "1wk"
 PERIOD_MULTIPLIER = 52
 MIN_OBSERVATIONS = 30
+MAX_RETRIES = 2
 SHORT_SELLING = False
+
+
+def lookup_ticker(symbol: str) -> tuple[str, str]:
+    """Return the symbol and name of a ticker, raising ValueError if it is invalid."""
+    info = yf.Ticker(symbol.strip()).info
+    # For unknown tickers yfinance does not raise, it returns an almost empty dict
+    if "symbol" not in info:
+        raise ValueError("Invalid ticker symbol")
+    return (
+        info["symbol"],
+        info.get("longName") or info.get("shortName") or info["symbol"],
+    )
 
 
 def input_tickers() -> list[str]:
     """Prompt user to input ticker symbols for two assets."""
     tickers = []
     for i in range(2):
-        try:
-            ticker = input(f"Ticker symbol of asset {i+1}: ")
-            ticker_info = yf.Ticker(ticker).info
-            print("\t", ticker_info["longName"])
-            tickers.append(ticker_info["symbol"])
-        except AttributeError:
-            input("Invalid ticker symbol\nProgram finished ")
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                symbol, asset_name = lookup_ticker(
+                    input(f"Ticker symbol of asset {i+1}: ")
+                )
+            except ValueError:
+                print("Invalid ticker symbol")
+            except Exception as error:
+                print(f"Could not retrieve the ticker from Yahoo Finance: {error}")
+            else:
+                if symbol in tickers:
+                    print(f"{symbol} was already selected, enter a different ticker")
+                    continue
+                print("\t", asset_name)
+                tickers.append(symbol)
+                break
+        else:
+            input("Too many failed attempts\nProgram finished ")
             exit()
     return tickers
 
@@ -63,10 +92,16 @@ def download_assets(tickers: list[str]) -> pd.DataFrame:
     """Download historical close prices for the given tickers.
 
     The current, unfinished week is dropped because its return is partial.
+    Raises ValueError if the data does not have one column per ticker.
     """
     print(f"Downloading assets: {tickers}")
     hist_prices = yf.download(tickers=tickers, period=PERIOD, interval=INTERVAL)
     close = hist_prices["Close"]
+    if close.shape[1] != len(tickers):
+        raise ValueError(
+            f"Expected data for {len(tickers)} different tickers, "
+            f"got {list(close.columns)}"
+        )
     today = pd.Timestamp.today().normalize()
     if today.weekday() < 5:
         week_start = today - pd.Timedelta(days=today.weekday())
@@ -113,7 +148,16 @@ def minimum_variance_portfolio(std_dev: pd.Series, cov: float) -> pd.DataFrame:
     """Calculate the minimum-variance portfolio weights."""
     tickers = std_dev.index
     var_1, var_2 = std_dev.iloc[0] ** 2, std_dev.iloc[1] ** 2
-    w_1 = (var_2 - cov) / (var_1 + var_2 - 2 * cov)
+    denominator = var_1 + var_2 - 2 * cov
+    if abs(denominator) <= 1e-9 * (var_1 + var_2):
+        print(
+            "Warning: the assets are practically identical (perfectly correlated "
+            "with the same risk), so every weight gives the same risk. "
+            "Using equal weights."
+        )
+        w_1 = 0.5
+    else:
+        w_1 = (var_2 - cov) / denominator
     if not SHORT_SELLING:
         if w_1 > 1:
             w_1 = 1
@@ -242,9 +286,7 @@ def plot_opportunity_set(
     plt.scatter(
         mvp_stats[0], mvp_stats[1], s=60, c="red", label="Minimum-variance portfolio"
     )
-    plt.scatter(
-        omp_stats[0], omp_stats[1], s=40, c="green", label="Tangency portfolio"
-    )
+    plt.scatter(omp_stats[0], omp_stats[1], s=40, c="green", label="Tangency portfolio")
     for i, marker in enumerate(("1", "2")):
         plt.scatter(
             std_dev.iloc[i],
@@ -265,7 +307,11 @@ def main():
     print(BANNER)
     tickers = input_tickers()
     tickers.sort()
-    hist_prices = download_assets(tickers)
+    try:
+        hist_prices = download_assets(tickers)
+    except ValueError as error:
+        input(f"{error}\nProgram finished ")
+        return
     rf = download_rf()
     input("Download complete. Press Enter to perform the calculations ")
     system("cls" if name == "nt" else "clear")

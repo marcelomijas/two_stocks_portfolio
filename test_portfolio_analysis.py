@@ -15,7 +15,10 @@ def tangency(exp_ret, std_dev, cov, rf):
     out = io.StringIO()
     with redirect_stdout(out):
         w = pa.tangency_portfolio(
-            pd.Series(exp_ret, index=TICKERS), pd.Series(std_dev, index=TICKERS), cov, rf
+            pd.Series(exp_ret, index=TICKERS),
+            pd.Series(std_dev, index=TICKERS),
+            cov,
+            rf,
         )
     return w, out.getvalue()
 
@@ -113,6 +116,63 @@ class DownloadAssetsTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 result = pa.download_assets(TICKERS)
         self.assertEqual(list(result.index), [index[0]])
+
+
+class InputTickersTest(unittest.TestCase):
+    @staticmethod
+    def info(symbol, **extra):
+        return type("FakeTicker", (), {"info": {"symbol": symbol, **extra}})()
+
+    def run_input_tickers(self, answers, lookups):
+        """Run input_tickers feeding `answers` and mapping typed symbols to fake lookups."""
+
+        def fake_ticker(symbol):
+            result = lookups[symbol]
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        out = io.StringIO()
+        with patch("builtins.input", side_effect=answers), patch.object(
+            pa.yf, "Ticker", side_effect=fake_ticker
+        ), redirect_stdout(out):
+            try:
+                return pa.input_tickers(), out.getvalue()
+            except SystemExit:
+                return None, out.getvalue()
+
+    def test_valid_tickers(self):
+        lookups = {
+            "AAA": self.info("AAA", longName="Alpha"),
+            "BBB": self.info("BBB", shortName="Beta"),
+        }
+        tickers, output = self.run_input_tickers(["AAA", "BBB"], lookups)
+        self.assertEqual(tickers, ["AAA", "BBB"])
+        self.assertIn("Beta", output)
+
+    def test_invalid_ticker_is_retried(self):
+        lookups = {
+            "ZZZ": type("FakeTicker", (), {"info": {"trailingPegRatio": None}})(),
+            "": ValueError("Empty ticker name"),
+            "AAA": self.info("AAA"),
+            "BBB": self.info("BBB"),
+        }
+        tickers, output = self.run_input_tickers(["ZZZ", "", "AAA", "BBB"], lookups)
+        self.assertEqual(tickers, ["AAA", "BBB"])
+        self.assertEqual(output.count("Invalid ticker symbol"), 2)
+
+    def test_network_error_is_reported_and_retried(self):
+        lookups = {"AAA": ConnectionError("offline"), "BBB": self.info("BBB")}
+        tickers, output = self.run_input_tickers(["AAA", "BBB", "BBB"], lookups)
+        self.assertIn("offline", output)
+        self.assertEqual(tickers[0], "BBB")
+
+    def test_exits_after_two_retries(self):
+        lookups = {"ZZZ": ValueError("Invalid ticker symbol")}
+        answers = ["ZZZ", "ZZZ", "ZZZ", ""]
+        tickers, output = self.run_input_tickers(answers, lookups)
+        self.assertIsNone(tickers)
+        self.assertEqual(output.count("Invalid ticker symbol"), 3)
 
 
 if __name__ == "__main__":
