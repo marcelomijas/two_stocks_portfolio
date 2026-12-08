@@ -94,19 +94,38 @@ def minimum_variance_portfolio(std_dev: pd.Series, cov: float) -> pd.DataFrame:
 def tangency_portfolio(
     exp_ret: pd.Series, std_dev: pd.Series, cov: float, rf: float
 ) -> pd.DataFrame:
-    """Calculate the tangency portfolio weights."""
+    """Calculate the tangency portfolio weights.
+
+    The closed-form solution only maximizes the Sharpe ratio when its denominator
+    is positive. Otherwise (e.g. both risk premia are negative) the formula yields
+    the minimum Sharpe ratio portfolio or is undefined, so the long-only portfolio
+    with the highest Sharpe ratio is used instead and a warning is printed.
+    """
     tickers = exp_ret.index
     exp_ret_1, exp_ret_2 = exp_ret.iloc[0], exp_ret.iloc[1]
     var_1, var_2 = std_dev.iloc[0] ** 2, std_dev.iloc[1] ** 2
     rp_1, rp_2 = exp_ret_1 - rf, exp_ret_2 - rf
-    w_1 = (rp_1 * var_2 - rp_2 * cov) / (
-        rp_1 * var_2 + rp_2 * var_1 - (rp_1 + rp_2) * cov
-    )
-    if not SHORT_SELLING:
-        if w_1 > 1:
-            w_1 = 1
-        elif w_1 < 0:
-            w_1 = 0
+    numerator = rp_1 * var_2 - rp_2 * cov
+    denominator = rp_1 * var_2 + rp_2 * var_1 - (rp_1 + rp_2) * cov
+    if denominator > 0:
+        w_1 = numerator / denominator
+        if not SHORT_SELLING:
+            w_1 = min(max(w_1, 0), 1)
+    else:
+        if SHORT_SELLING:
+            print(
+                "Warning: the tangency portfolio is undefined with short selling "
+                "(risk premia too low). Showing the long-only maximum Sharpe ratio "
+                "portfolio."
+            )
+        else:
+            print(
+                "Warning: no portfolio is expected to beat the risk-free asset. "
+                "Showing the maximum (least negative) Sharpe ratio portfolio."
+            )
+        table = portfolio_table(exp_ret, std_dev, cov)
+        sharpe = (table["exp_ret"] - rf) / table["std_dev"].replace(0, np.nan)
+        w_1 = table.loc[sharpe.idxmax(), "w_1"]
     w_2 = 1 - w_1
     return pd.DataFrame([w_1, w_2], index=tickers, columns=["weigths"])
 
