@@ -31,6 +31,7 @@ RF_TICKER = "^TNX"
 PERIOD = "1y"
 INTERVAL = "1wk"
 PERIOD_MULTIPLIER = 52
+MIN_OBSERVATIONS = 30
 SHORT_SELLING = False
 
 
@@ -59,17 +60,42 @@ def download_rf(ticker: str = RF_TICKER) -> float:
 
 
 def download_assets(tickers: list[str]) -> pd.DataFrame:
-    """Download historical close prices for the given tickers."""
+    """Download historical close prices for the given tickers.
+
+    The current, unfinished week is dropped because its return is partial.
+    """
     print(f"Downloading assets: {tickers}")
     hist_prices = yf.download(tickers=tickers, period=PERIOD, interval=INTERVAL)
-    return hist_prices["Close"]
+    close = hist_prices["Close"]
+    today = pd.Timestamp.today().normalize()
+    if today.weekday() < 5:
+        week_start = today - pd.Timedelta(days=today.weekday())
+        dates = close.index.tz_localize(None) if close.index.tz else close.index
+        close = close[dates < week_start]
+    return close
 
 
 def assets_stats(
     assets_hist_close: pd.DataFrame,
 ) -> tuple[pd.Series, pd.Series, float, float]:
-    """Calculate statistics for the given assets."""
-    assets_retruns = assets_hist_close.pct_change() * 100
+    """Calculate statistics for the given assets.
+
+    Only the dates where both assets have a return are used, so every statistic
+    is computed on the same sample.
+    """
+    assets_retruns = (
+        assets_hist_close.pct_change(fill_method=None).dropna(how="any") * 100
+    )
+    n_obs = len(assets_retruns)
+    if n_obs < MIN_OBSERVATIONS:
+        raise ValueError(
+            f"Only {n_obs} overlapping observations found "
+            f"(at least {MIN_OBSERVATIONS} are needed)"
+        )
+    print(
+        f"Sample: {n_obs} observations, "
+        f"{assets_retruns.index[0]:%Y-%m-%d} to {assets_retruns.index[-1]:%Y-%m-%d}"
+    )
     exp_ret = assets_retruns.mean() * PERIOD_MULTIPLIER
     std_dev = assets_retruns.std() * np.sqrt(PERIOD_MULTIPLIER)
     cov = assets_retruns.cov().iloc[0, 1] * PERIOD_MULTIPLIER
@@ -240,7 +266,11 @@ def main():
     print(f"rf = {rf:.2f}")
 
     print("\nPerformance statistics:")
-    exp_ret, std_dev, cov, corr = assets_stats(hist_prices)
+    try:
+        exp_ret, std_dev, cov, corr = assets_stats(hist_prices)
+    except ValueError as error:
+        input(f"{error}\nProgram finished ")
+        return
     sharpe = sharpe_ratio(exp_ret, std_dev, rf)
     print(
         pd.concat(

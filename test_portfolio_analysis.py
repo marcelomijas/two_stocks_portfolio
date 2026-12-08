@@ -68,5 +68,52 @@ class PortfolioTableTest(unittest.TestCase):
         self.assertTrue(np.allclose(table["w_1"] + table["w_2"], 1))
 
 
+class AssetsStatsTest(unittest.TestCase):
+    @staticmethod
+    def prices(n=40, missing=None):
+        index = pd.date_range("2026-01-05", periods=n, freq="W-MON")
+        rng = np.random.default_rng(0)
+        data = pd.DataFrame(
+            100 * np.cumprod(1 + rng.normal(0.002, 0.03, (n, 2)), axis=0),
+            index=index,
+            columns=TICKERS,
+        )
+        if missing is not None:
+            data.iloc[missing, 1] = np.nan
+        return data
+
+    def stats(self, prices):
+        with redirect_stdout(io.StringIO()):
+            return pa.assets_stats(prices)
+
+    def test_all_statistics_use_the_same_sample(self):
+        prices = self.prices(missing=10)
+        exp_ret, std_dev, cov, _ = self.stats(prices)
+        common = prices.pct_change(fill_method=None).dropna() * 100
+        self.assertEqual(len(common), 37)
+        self.assertAlmostEqual(exp_ret["AAA"], common["AAA"].mean() * 52)
+        self.assertAlmostEqual(std_dev["BBB"], common["BBB"].std() * np.sqrt(52))
+        self.assertAlmostEqual(cov, common.cov().iloc[0, 1] * 52)
+
+    def test_too_few_observations_raises(self):
+        with self.assertRaisesRegex(ValueError, "overlapping observations"):
+            self.stats(self.prices(n=20))
+
+
+class DownloadAssetsTest(unittest.TestCase):
+    def test_current_unfinished_week_is_dropped(self):
+        today = pd.Timestamp.today().normalize()
+        if today.weekday() >= 5:
+            self.skipTest("the current week is complete on weekends")
+        week_start = today - pd.Timedelta(days=today.weekday())
+        index = pd.DatetimeIndex([week_start - pd.Timedelta(weeks=1), week_start])
+        close = pd.DataFrame({"AAA": [1.0, 2.0], "BBB": [3.0, 4.0]}, index=index)
+        downloaded = pd.concat({"Close": close}, axis=1)
+        with patch.object(pa.yf, "download", return_value=downloaded):
+            with redirect_stdout(io.StringIO()):
+                result = pa.download_assets(TICKERS)
+        self.assertEqual(list(result.index), [index[0]])
+
+
 if __name__ == "__main__":
     unittest.main()
