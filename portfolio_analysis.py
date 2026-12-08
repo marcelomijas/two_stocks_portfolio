@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from os import system, name
+from os import system
 
 # yfinance logs raw HTTP errors for unknown tickers; the program reports them itself
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -459,7 +459,7 @@ def run_analysis() -> None:
     hist_prices = download_assets(tickers)
     rf = download_rf()
     input("Download complete. Press Enter to perform the calculations ")
-    system("cls" if name == "nt" else "clear")
+    system("cls")
     print(f"rf = {rf:.2f}")
     print("\nPerformance statistics:")
     show_results(analyze(hist_prices, rf))
