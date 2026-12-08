@@ -109,13 +109,19 @@ class DownloadAssetsTest(unittest.TestCase):
         if today.weekday() >= 5:
             self.skipTest("the current week is complete on weekends")
         week_start = today - pd.Timedelta(days=today.weekday())
-        index = pd.DatetimeIndex([week_start - pd.Timedelta(weeks=1), week_start])
-        close = pd.DataFrame({"AAA": [1.0, 2.0], "BBB": [3.0, 4.0]}, index=index)
-        downloaded = pd.concat({"Close": close}, axis=1)
-        with patch.object(pa.yf, "download", return_value=downloaded):
-            with redirect_stdout(io.StringIO()):
-                result = pa.download_assets(TICKERS)
-        self.assertEqual(list(result.index), [index[0]])
+        for tz in (None, "Europe/Madrid"):
+            with self.subTest(tz=tz):
+                index = pd.DatetimeIndex(
+                    [week_start - pd.Timedelta(weeks=1), week_start], tz=tz
+                )
+                close = pd.DataFrame(
+                    {"AAA": [1.0, 2.0], "BBB": [3.0, 4.0]}, index=index
+                )
+                downloaded = pd.concat({"Close": close}, axis=1)
+                with patch.object(pa.yf, "download", return_value=downloaded):
+                    with redirect_stdout(io.StringIO()):
+                        result = pa.download_assets(TICKERS)
+                self.assertEqual(list(result.index), [index[0]])
 
     def test_missing_ticker_data_raises(self):
         index = pd.date_range("2026-01-05", periods=2, freq="W-MON")
@@ -143,10 +149,12 @@ class DownloadAssetsTest(unittest.TestCase):
             self.download(close)
 
     def test_download_without_close_data_is_reported(self):
-        with patch.object(pa.yf, "download", return_value=pd.DataFrame()):
-            with redirect_stdout(io.StringIO()):
-                with self.assertRaisesRegex(ValueError, "No price data found"):
-                    pa.download_assets(TICKERS)
+        for empty in (pd.DataFrame(), None):
+            with self.subTest(empty=empty):
+                with patch.object(pa.yf, "download", return_value=empty):
+                    with redirect_stdout(io.StringIO()):
+                        with self.assertRaisesRegex(ValueError, "No price data found"):
+                            pa.download_assets(TICKERS)
 
 
 class DownloadRfTest(unittest.TestCase):

@@ -127,10 +127,9 @@ def download_assets(tickers: list[str]) -> pd.DataFrame:
     """
     print(f"Downloading assets: {tickers}")
     hist_prices = yf.download(tickers=tickers, period=PERIOD, interval=INTERVAL)
-    try:
-        close = hist_prices["Close"]
-    except KeyError:
-        close = pd.DataFrame(columns=tickers)
+    close = pd.DataFrame(columns=tickers)
+    if hist_prices is not None and "Close" in hist_prices:
+        close = pd.DataFrame(hist_prices["Close"])
     if close.shape[1] != len(tickers):
         raise ValueError(
             f"Expected data for {len(tickers)} different tickers, "
@@ -146,7 +145,7 @@ def download_assets(tickers: list[str]) -> pd.DataFrame:
     today = pd.Timestamp.today().normalize()
     if today.weekday() < 5:
         week_start = today - pd.Timedelta(days=today.weekday())
-        dates = close.index.tz_localize(None) if close.index.tz else close.index
+        dates = pd.DatetimeIndex(close.index).tz_localize(None)
         close = close[dates < week_start]
     return close
 
@@ -180,8 +179,8 @@ def assets_stats(
     )
     exp_ret = assets_returns.mean() * PERIOD_MULTIPLIER
     std_dev = assets_returns.std() * np.sqrt(PERIOD_MULTIPLIER)
-    cov = assets_returns.cov().iloc[0, 1] * PERIOD_MULTIPLIER
-    corr = assets_returns.corr().iloc[0, 1]
+    cov = float(assets_returns.cov().to_numpy()[0, 1]) * PERIOD_MULTIPLIER
+    corr = float(assets_returns.corr().to_numpy()[0, 1])
     return exp_ret, std_dev, cov, corr
 
 
