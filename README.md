@@ -1,24 +1,38 @@
 # Two stocks portfolio analysis with Python
 
-Simple two stocks minimum-variance portfolio and tangency (optimal) portfolio analysis with Python using Harry Max Markowitz modern 
+Simple two stocks minimum-variance portfolio and tangency (optimal) portfolio analysis with Python using Harry Max Markowitz modern
 portfolio theory.
 
 Created by [Marcelo Moreno](https://www.linkedin.com/in/marcelomorenop/) and [Yago Cano](https://www.linkedin.com/in/yagocano/), from Universidad Rey Juan Carlos.
 
 ## Usage
 
-1. Make sure you have installed the packages located in `requirements.txt`.
+1. Make sure you have installed the packages located in `requirements.txt` (`pip install -r requirements.txt`).
 2. Download and execute `portfolio_analysis.py` with Python.
-3. The program will ask you to introduce the ticker symbol of the first asset of the portfolio. Introduce it and press `Enter`. Repeat the procedure for the second asset.
+3. The program will ask you to introduce the ticker symbol of the first asset of the portfolio. Introduce it and press `Enter`. Repeat the procedure for the second asset. The two tickers must be different. If a ticker is invalid or repeated, the program asks again up to 2 more times before finishing.
 4. The program will download data from the two assets introduced and the risk-free asset.
-6. When the downloads are complete, the program will prompt you to press `Enter` to perform the calculations. Press it.
-7. Per asset and portfolios statistics will be displayed.
-7. The program will ask you to proceed with the investment oportunity set graphic representation in the return-risk space.
+5. When the downloads are complete, the program will prompt you to press `Enter` to perform the calculations. Press it.
+6. Per asset and portfolios statistics will be displayed.
+7. The program will ask you to proceed with the investment opportunity set graphic representation in the return-risk space.
 8. If graphic representation is selected, a matplotlib window will appear with the plot. You can zoom in, out, save the plot as an image... using the matplotlib interface. Close the matplotlib window when you are finished.
-9. To finnish the program you can press `Enter` or close the terminal window.
+9. To finish the program you can press `Enter` or close the terminal window.
 
-By default, the program uses a time period of 1 year with 1 week intervals, the 'Close' price, 
+By default, the program uses a time period of 1 year with 1 week intervals, the adjusted 'Close' price,
 and the risk-free asset is 10 year US bond yield (^TNX). Statistics are calculated as annual.
+
+### Configuration
+
+The following constants at the top of `portfolio_analysis.py` can be edited:
+
+| Constant | Default | Description |
+|---|---|---|
+| `RF_TICKER` | `"^TNX"` | Risk-free asset. Yahoo quotes `^TNX` as an annual yield in percent (e.g. 4.2 means 4.2%), which is used directly as the risk-free rate. Another ticker must be quoted the same way. |
+| `PERIOD` | `"1y"` | Time period of the downloaded data. |
+| `INTERVAL` | `"1wk"` | Data interval. |
+| `PERIOD_MULTIPLIER` | `52` | Number of intervals per year, used to annualize the statistics. It must be changed together with `INTERVAL` (e.g. 12 for `"1mo"`). |
+| `MIN_OBSERVATIONS` | `30` | Minimum number of overlapping returns required to perform the calculations. |
+| `MAX_RETRIES` | `2` | Number of times a ticker can be re-entered after an invalid or repeated one. |
+| `SHORT_SELLING` | `False` | If `False`, portfolio weights are limited to 0%-100% (long-only). If `True`, short positions are allowed and the plot also shows the short-selling region. |
 
 ### Methodology
 
@@ -26,6 +40,15 @@ and the risk-free asset is 10 year US bond yield (^TNX). Statistics are calculat
 - Arithmetic returns are used because the return of a portfolio is the weighted sum of the returns of its assets, which the minimum-variance and tangency portfolio formulas rely on.
 - The expected return is a historical average, not a forecast. It is higher than the compound (geometric) annual growth actually obtained, by approximately half the variance.
 - Only the dates where both assets have a return are used, and the current unfinished week is excluded.
+- If no portfolio is expected to beat the risk-free asset (e.g. both risk premia are negative), the tangency portfolio formula is not valid. The program then shows a warning and uses the long-only portfolio with the highest Sharpe ratio.
+
+### Tests
+
+Run the unit tests (no network required) with:
+
+```
+python -m unittest -v test_portfolio_analysis
+```
 
 ## Demo
 
@@ -108,4 +131,4 @@ Program finished
 
 [7] The pandas development team. (2020). Pandas-dev/pandas: Pandas (latest) [Software]. Zenodo. https://doi.org/10.5281/zenodo.3509134
 
-[8] yfinance: Download market data from yahoo! Finance api. (s. f.). [Python; OS Independent]. Retrieved March 30 of 2024, from https://github.com/ranaroussi/yfinance
+[8] yfinance: Download market data from yahoo! Finance api. (n.d.). [Python; OS Independent]. Retrieved March 30 of 2024, from https://github.com/ranaroussi/yfinance
