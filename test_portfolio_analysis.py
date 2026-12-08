@@ -125,6 +125,19 @@ class DownloadAssetsTest(unittest.TestCase):
                         result = pa.download_assets(TICKERS)
                 self.assertEqual(list(result.index), [index[0]])
 
+    def test_columns_follow_the_requested_order(self):
+        index = pd.date_range("2026-01-05", periods=3, freq="W-MON")
+        close = pd.DataFrame({"AAA": [1.0, 2.0, 3.0], "BBB": [4.0, 5.0, 6.0]}, index=index)
+        result = self.download(close, requested=["BBB", "AAA"])
+        self.assertEqual(list(result.columns), ["BBB", "AAA"])
+        self.assertEqual(result["BBB"].tolist(), [4.0, 5.0, 6.0])
+
+    def test_column_not_matching_a_ticker_is_reported(self):
+        index = pd.date_range("2026-01-05", periods=3, freq="W-MON")
+        close = pd.DataFrame({"AAA": [1.0, 2.0, 3.0], "BBB": [4.0, 5.0, 6.0]}, index=index)
+        with self.assertRaisesRegex(ValueError, "No price data found for: ZZZ"):
+            self.download(close, requested=["AAA", "ZZZ"])
+
     def test_missing_ticker_data_raises(self):
         index = pd.date_range("2026-01-05", periods=2, freq="W-MON")
         downloaded = pd.concat({"Close": pd.DataFrame({"AAA": [1.0, 2.0]}, index=index)}, axis=1)
@@ -133,11 +146,11 @@ class DownloadAssetsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "2 different tickers"):
                     pa.download_assets(["AAA", "AAA"])
 
-    def download(self, close):
+    def download(self, close, requested=None):
         downloaded = pd.concat({"Close": close}, axis=1)
         with patch.object(pa.yf, "download", return_value=downloaded):
             with redirect_stdout(io.StringIO()):
-                return pa.download_assets(list(close.columns))
+                return pa.download_assets(requested or list(close.columns))
 
     def test_all_nan_column_is_reported_by_name(self):
         index = pd.date_range("2026-01-05", periods=3, freq="W-MON")

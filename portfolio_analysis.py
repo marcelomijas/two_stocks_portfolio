@@ -152,6 +152,9 @@ def download_assets(tickers: list[str]) -> pd.DataFrame:
             f"Expected data for {len(tickers)} different tickers, "
             f"got {list(close.columns)}"
         )
+    # yfinance returns the columns sorted alphabetically, so restore the requested
+    # order; a column that does not match a ticker becomes all-NaN
+    close = close.reindex(columns=tickers)
     # yfinance does not raise for failed tickers, it returns empty or all-NaN columns
     no_data = [ticker for ticker in close.columns if close[ticker].isna().all()]
     if no_data:
@@ -454,7 +457,6 @@ def run_analysis() -> None:
     Raises ValueError if the analysis cannot be performed.
     """
     tickers = input_tickers()
-    tickers.sort()
     hist_prices = download_assets(tickers)
     rf = download_rf()
     input("Download complete. Press Enter to perform the calculations ")
